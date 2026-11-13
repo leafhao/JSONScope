@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JSONScope · 界面与交互方案</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1b1d20);--fg:light-dark(#282c34,#e7e9ee);--muted:light-dark(#626a78,#a5adba);--line:light-dark(#dfe3e9,#3a404b);--accent:light-dark(#265ec5,#8fb4ff);--soft:light-dark(#f4f6f9,#25292f)}*{box-sizing:border-box}body{font:15px/1.9 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);max-width:980px;margin:0 auto;padding:54px 32px 90px}h1{font-size:30px;line-height:1.4;letter-spacing:-.7px;margin:0 0 10px}h2{font-size:21px;margin:42px 0 14px;border-top:1px solid var(--line);padding-top:25px}h3{font-size:16px;margin:24px 0 8px}p{margin:10px 0}a{color:var(--accent)}.muted{color:var(--muted)}.lead{font-size:18px;line-height:1.9;margin:24px 0}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:13px 12px 13px 0}th{font-weight:600;color:var(--muted)}td:first-child{width:20%;font-weight:500}code,kbd{font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}li{margin:7px 0}ul,ol{padding-left:22px}nav{display:flex;gap:16px;flex-wrap:wrap;margin:24px 0}nav a{font-size:13px}.note{background:var(--soft);padding:16px 20px;border-radius:8px;margin:20px 0}.flow{font:13px/2 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;background:var(--soft);padding:20px;border-radius:8px}footer{margin-top:50px;padding-top:20px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}@media(max-width:600px){body{padding:28px 20px}h1{font-size:25px}th,td{font-size:12px;padding-right:6px}td:first-child{width:24%}}
+</style></head><body>
+<p class="muted">JSONScope · 体验设计方案 · 2026-11-13 · 待实施</p>
+<h1>先扫读全貌，定位后再细看</h1>
+<p class="lead">以「结构导航 + 内容面板」作为唯一主工作区。针对你常看的接口日志、两层 JSON 字符串、试题 HTML / Markdown 和图片 URL，减少视线移动、弹窗与重复操作。</p>
+<p>根据最新截图反馈，默认展开到值、同一行展示 key-value、双击原始值编辑为本版的优先规则。本轮交付为设计方案及可点击原型，未改动已安装 App 的业务功能。原型使用合成内容；打开、保存和图片是流程演示，不替代正式 App 的文件处理与图片加载。</p>
+<nav><a href="#layout">布局</a><a href="#flows">核心流程</a><a href="#editing">编辑与保存</a><a href="#paths">路径复制</a><a href="#states">状态与边界</a><a href="#keys">快捷键</a><a href="#delivery">实施顺序与验收</a></nav>
+<h2 id="layout">布局：更像原生 Mac 工具</h2>
+<p>参考 OK JSON 的双栏导航、选中节点联动编辑与 Quick Look；这些行为已通过本机合成样例及其<a href="https://docs.okjson.app/">官方概览</a>、<a href="https://docs.okjson.app/editing">编辑说明</a>和<a href="https://docs.okjson.app/interactions/quick-look">快速查看说明</a>核对。新增设计保留 JSONScope 在原树展开嵌套字符串与直接渲染内容的优势。</p>
+<table><thead><tr><th>区域</th><th>设计</th><th>解决的问题</th></tr></thead><tbody>
+<tr><td>原生工具栏</td><td>统一标题栏；左侧显示树开关、打开、粘贴；右侧撤销、重做、保存。去掉大 Logo 与宣传副标题。</td><td>把垂直空间交给 JSON，不让工具栏成为视觉中心。</td></tr>
+<tr><td>文档标签页</td><td>文件名与未保存圆点；悬停显示完整名称和来源。粘贴内容为独立文档，不覆盖当前文档。</td><td>请求、响应并行查看，状态一眼可见。</td></tr>
+<tr><td>路径导航</td><td>跨工作区显示可点击面包屑，点击祖先返回；保留后退与前进。字符串解析边界显示「JSON ↳」。</td><td>浏览深层数据后能迅速返回，不把逻辑路径误当成原文件的直接路径。</td></tr>
+<tr><td>结构区 · 默认约 43%</td><td>默认展开普通对象、对象数组及内部单值数组，单行显示 key: value 与类型 / 项数；不能只留下一排 [0]、[1]。不再固定占用三列。长值单行截断，完整内容在右侧。舒适 30 px、紧凑 26 px，支持系统字号。</td><td>长字段名获得更多空间，避免为了查看值而横向滚动。</td></tr>
+<tr><td>内容区 · 默认约 57%</td><td>仅一排节点操作：内容 / JSON、识别格式、编辑、复制值、更多。复制路径固定在面包屑末端。自动选择适合的内容视图。</td><td>减少「原始值、文本、自动模式」等相互重叠的概念。</td></tr>
+<tr><td>状态栏</td><td>显示保存、复制、查找或加载结果；文件大小为次要信息。解析耗时等诊断数据移到文档信息。</td><td>不让内部实现信息挤占日常操作界面。</td></tr>
+</tbody></table>
+<p>左右分隔线可拖动并记住比例；可隐藏结构区专注阅读。Mac 窗口最小宽度维持约 940 px，内容面板不被按钮挤窄。原型在窄预览区上下排布，方便在对话中查看。</p>
+<h2 id="flows">核心流程：常用动作尽量一步完成</h2>
+<h3>1. 复制 → ⌘V → 直接浏览</h3>
+<ul><li>浏览区 / 空白窗口：<kbd>⌘V</kbd> 创建新的粘贴文档，焦点进入结构树。搜索框、编辑框：保持普通文本粘贴。</li><li>没有文档时，显示一个居中的粘贴入口和打开文件入口；不显示空树列头、无效按钮和空白预览两大块。</li><li>粘贴无效 JSON 时，打开带原文的输入编辑区，标出错误；修正后解析。不会丢掉原文，也不会覆盖已打开的文档。</li><li>不监听剪贴板、不自动采集历史、不弹出欢迎通知。</li></ul>
+<h3>2. 先扫读全貌 → 定位 key-value → 自动预览</h3>
+<ul><li><strong>默认是可扫读的展开状态。</strong> 普通对象、对象数组和数组内小对象展开到叶子值；像 debugInfos 这样的结构应直接露出 <code>key: "ruleFlag"</code> 和 <code>value → [0]: false</code>，不要求逐个打开 [0]、[1]。保留一键展开 / 收起当前分支与整个文档；用户主动收起时仍显示简短内容摘要。</li><li>单击三角形仅展开 / 收起，单击行选中并预览。普通字符串、HTML、Markdown、图片 URL 都保持这一规则。</li><li>字符串内的 JSON 默认在原树解析并展开到可读内容，标记 <code>String → JSON</code>；多次转义与跨字段嵌套保持同样的浏览方式。</li><li>「内容」显示解码或渲染后的值；「JSON」显示所选字段的原始 JSON，包括引号、转义和真实类型。</li><li>图片工具仅在图片被选中时出现：适合窗口、缩放、原图。按空格临时放大当前节点，Esc 返回原选中位置。</li><li>记住每个文档的选中节点、展开分支、滚动位置及内容视图。切换标签页不会重新从根节点开始。</li></ul>
+<h3>3. 查找 → 保留上下文 → 返回原位置</h3>
+<ul><li><kbd>⌘F</kbd> 定位结构区搜索。默认查字段与值，包含解析后的嵌套 JSON。</li><li>筛选结果保留祖先链，并高亮匹配文字；选中后仍在原树语境中浏览，不突然变成一串孤立路径。</li><li>搜索后出现匹配数与「整个文档 / 当前分支」，避免常驻过多控件。当前分支在选择范围时固定，不随结果点击偷偷改变。</li><li>清空或按 Esc 撤销筛选，恢复搜索前的展开和滚动状态。</li></ul>
+<h2 id="editing">编辑与保存：原位编辑，明确两种状态</h2>
+<p>主编辑入口改为：切到「原始值」，双击正文，原位置直接变为编辑器。保留点中的光标位置、滚动位置和内容，不先弹窗、不需要再点编辑按钮；已经处于编辑状态时，双击恢复正常选词行为。快捷键与菜单作为辅助入口。<a href="https://docs.okjson.app/editing">OK JSON 的编辑与保存模型</a>区分节点合并与文件保存；这里保留数据安全边界，同时让 <kbd>⌘S</kbd> 完成一次用户认为的“保存”。</p>
+<table><thead><tr><th>状态</th><th>视觉反馈</th><th>动作</th></tr></thead><tbody>
+<tr><td>阅读</td><td>干净的渲染内容或原始 JSON。</td><td>双击右侧「原始值」正文，直接编辑该节点完整原始 JSON；<kbd>⌘E</kbd> 和菜单作为辅助入口。</td></tr>
+<tr><td>编辑草稿</td><td>节点草稿标记、编辑方式与「应用」。从原始值进入时默认编辑原始 JSON，保留引号、转义和类型；需要时可显式切换到「文本值」或「解析后的 JSON」。</td><td><kbd>⌘↩</kbd> 应用到内存文档；取消恢复进入编辑前的值。</td></tr>
+<tr><td>合法草稿切换节点</td><td>自动应用到内存，标签页显示未保存圆点。</td><td>继续查看下一字段，不弹确认框；不在此时写磁盘。</td></tr>
+<tr><td>非法草稿切换节点</td><td>草稿留在原节点，红色标记与「1 处待修正」。其他节点仍可浏览。</td><td>返回时继续编辑；保存会定位到首个错误，保留所有草稿。</td></tr>
+<tr><td>保存</td><td>成功后去掉未保存圆点，状态栏简短确认。</td><td><kbd>⌘S</kbd> 先校验当前文档全部草稿，再统一应用并保存。任一草稿无效时不进行部分写入。粘贴文档首次保存选择路径。</td></tr>
+<tr><td>关闭 / 退出</td><td>仅存在修改或草稿时显示系统保存提示。</td><td>保存、不保存、取消；保存失败或取消另存为后，文档继续保留。</td></tr>
+</tbody></table>
+<div class="flow">阅读 → 原位编辑 → 合法修改 → 应用到内存 → ⌘S → 写入文件
+                 ↘ 非法草稿 → 原节点保留 → 修正 → 再保存
+切换节点不写磁盘；只在关闭或必要的冲突处理中请求确认。</div>
+<ul><li>双击原始值始终编辑原始 JSON：字符串的引号和转义保持可见，不暗中改成解码文本。删除引号可显式改类型，但须校验通过；切换「文本值」时，输入 <code>null</code> 或数字仍保持 String。</li><li>JSON 字符串内的修改自动逐层转义写回，保持外层 String；标签页圆点表示文档修改，节点标记表示尚未应用的草稿，二者不混淆。</li><li>编辑对象 / 数组时可修改完整 JSON；增删成员后尽量保持展开和选中。被删除的选中字段回退到最近仍存在的父节点。</li><li>撤销、重做必须恢复嵌套字符串的原始字节；撤销回保存版本时去掉未保存标记。文本框内优先使用本地文本撤销。</li><li>模式切换先验证并保持语义；无效草稿不静默转换或清空。原文的数字精度、重复键与字节保留策略沿用现有底层。</li></ul>
+<h2 id="paths">路径复制：常用的一次点击，特殊格式明确范围</h2>
+<p>路径按钮采用主按钮 + 格式菜单。主按钮复制上次使用的格式，首次默认为含边界的完整逻辑路径；格式选择全局记住，菜单选中项明确显示。<kbd>⌥⌘C</kbd> 与主按钮一致。复制值与复制路径分别保留，避免一个“复制”按钮让人猜内容。</p>
+<table><thead><tr><th>格式</th><th>嵌套字段示例</th><th>说明</th></tr></thead><tbody>
+<tr><td>完整逻辑路径</td><td><code>$.requestInfo → 解析字符串 → $.requestBody → 解析字符串 → $.images[0].url</code></td><td>给人阅读，边界明确；不标成可直接运行的标准 JSONPath。</td></tr>
+<tr><td>JSONPath</td><td><code>$.images[0].url</code></td><td>嵌套情况下标注「当前字符串内」。</td></tr>
+<tr><td>JSON Pointer</td><td><code>/images/0/url</code></td><td>同样基于当前解析层；斜杠与波浪号按标准转义。</td></tr>
+<tr><td>JavaScript</td><td><code>JSON.parse(JSON.parse(data.requestInfo).requestBody).images[0].url</code></td><td>完整跨层取值；根变量为 data。</td></tr>
+<tr><td>Python</td><td><code>json.loads(json.loads(data["requestInfo"])["requestBody"])["images"][0]["url"]</code></td><td>完整跨层取值；提示需 import json。</td></tr>
+</tbody></table>
+<p>含空格、点号、引号、斜杠、换行、中文的键名都正确编码。根节点 Pointer 是空字符串，提示明确说明；同名重复键存在时，不声称标准路径能唯一标识其中某一项。</p>
+<h2 id="states">状态与边界：不让异常破坏当前工作</h2>
+<table><thead><tr><th>情况</th><th>处理</th></tr></thead><tbody>
+<tr><td>大文件</td><td>后台解析，立即显示可取消的加载状态；结构可用后先呈现能扫读的树。普通分支默认展开到值；大数组采用可视区域优先、滚动渐进展开与虚拟行，不因为文件大就把所有元素折叠成空壳。500 项分组可保留，但组内小对象应自动露出 key-value；另提供一键展开当前分支 / 全部。不自动全文格式化。仅编辑时加载所选节点的完整文本。</td></tr>
+<tr><td>长内容</td><td>阅读预览保留上限并标明，提供复制完整内容 / 导出。编辑前清楚说明所选节点大小，不能把截断预览当完整编辑内容保存。</td></tr>
+<tr><td>图片慢或失败</td><td>预览区内显示加载 / 失败、重试、复制 URL、在浏览器打开。选择其他节点后取消旧请求或忽略其回调，旧图片不覆盖新节点。</td></tr>
+<tr><td>自动格式识别错误</td><td>格式标签提供「自动 / 文本 / 图片 / HTML / Markdown」菜单，仅影响展示，不改真实类型；优先记住当前节点的选择。</td></tr>
+<tr><td>外部程序改文件</td><td>保存前检查；冲突时保留内存和草稿，允许另存为或取消。重新载入需要明确处理现有修改，不能直接覆盖。</td></tr>
+<tr><td>标签页太多</td><td>使用原生标签页溢出策略；当前标签始终可定位，长文件名从中间缩略。不要再增加一条持久文档历史侧栏。</td></tr>
+<tr><td>隐私与偏好</td><td>只持久化布局、字号、密度、常用路径格式等 UI 偏好；不新增查看历史、剪贴板历史或自动保存业务数据。编辑草稿的本轮设计为会话内保留。</td></tr>
+</tbody></table>
+<h2 id="keys">快捷键：遵循已有 Mac 习惯</h2>
+<table><thead><tr><th>按键</th><th>行为</th></tr></thead><tbody>
+<tr><td>⌘V</td><td>浏览区新建剪贴板文档；输入框内普通粘贴。</td></tr><tr><td>⌘O / ⌘N</td><td>打开文件 / 新窗口；标签页切换沿用系统习惯。</td></tr><tr><td>↑ ↓ / → ←</td><td>选择相邻节点 / 展开、收起或返回父节点。</td></tr><tr><td>⌘[ / ⌘]</td><td>在节点浏览记录中后退 / 前进。</td></tr><tr><td>空格 / Esc</td><td>临时放大预览 / 关闭预览或菜单；搜索中清空查询。编辑区 Esc 退回导航焦点但保留草稿，不暗中丢弃。</td></tr><tr><td>⌘F / ⌘E</td><td>查找 / 原位编辑所选节点。</td></tr><tr><td>⌘↩ / ⌘S / ⇧⌘S</td><td>应用节点草稿 / 应用并保存文档 / 另存为。</td></tr><tr><td>⌘Z / ⇧⌘Z</td><td>撤销 / 重做；焦点在可编辑文本内时优先撤销文本输入。</td></tr><tr><td>⌥⌘C / ⇧⌘C</td><td>复制常用格式路径 / 复制所选节点的值。</td></tr>
+</tbody></table>
+<h2 id="delivery">实施顺序：分三步，保留已验证的底层</h2>
+<ol><li><strong>先重排布局与导航。</strong> 先实现普通分支默认展开到值与 key-value 同行展示，再使用原生统一工具栏、紧凑树行、面包屑、单排节点操作、干净空态。保留现有解析、保存与导出引擎。</li><li><strong>再收拢编辑状态。</strong> 实现双击右侧「原始值」正文直接编辑，去掉作为主流程的弹窗；实现每节点草稿、无效草稿跳转、⌘S 一次校验并保存、展开 / 选中 / 滚动保持。先完成这一步再扩充快捷操作。</li><li><strong>最后打磨细节。</strong> 常用路径格式、临时大预览、搜索恢复、密度与字号、图片加载反馈、菜单启用状态。每一步使用真实两份样例和大文件做回归。</li></ol>
+<h3>验收路径</h3>
+<ul><li>粘贴 request，requestInfo → requestBody 及内部小对象自动展开，不必逐层点开，也不用创建额外文档即可选中图片 URL 并预览。</li><li>在 response 同一题的题干、答案、解析间切换，HTML / Markdown / 公式直接可读；没有不必要弹窗。</li><li>特殊字符键名和两层 JSON 字符串的 JS / Python 表达式，执行结果等于所选值。</li><li>默认展开 response 的 debugInfos 后，ruleFlag / step1LLMResult / llmSameFlag / doubaoInput 及 false、1、null 等值无需额外点开即可扫读。</li><li>双击原始值 → 修改 → 切换节点 → 返回：内容与位置保持；⌘S 后文件正确，外层字符串类型不变。无效草稿不会丢失、不会部分覆盖文件。</li><li>取消关闭继续编辑；关闭前保存、另存为取消、外部文件冲突、撤销回保存状态均正确。</li><li>100 MB 文件保持界面响应；点击后尽快显示选中或加载反馈，不以全文解码或格式化阻塞主线程。延迟目标需在这台 Mac 实测，不能用仅解析耗时替代端到端体验。</li></ul>
+<div class="note"><strong>当前原型已覆盖：</strong>双栏、文档切换、富内容示例、原始值双击编辑、普通分支自动展开、非法草稿保留、保存跳转、撤销重做、路径表达式、搜索祖先上下文、空态和关闭提示。原生文件面板、真实图片请求、快速查看浮层、完整查找状态恢复及全部快捷键是实施规格，未在原型中完整接入。</div>
+<footer>参考：本机 OK JSON 合成样例观察；OK JSON 官方 Overview / Editing / Quick Look。示例内容为合成数据。JSONScope 当前正式 App 未在本轮被替换。</footer>
+</body></html>

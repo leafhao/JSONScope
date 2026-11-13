@@ -1,0 +1,97 @@
+# JSONScope
+
+本地 Mac JSON 阅读与编辑工具。支持在原树展开多层 JSON 字符串，按字段预览图片、HTML、Markdown 和数学公式。
+
+## 使用
+
+- 拖入 JSON 文件，或按 `⌘O` 打开。多个文档使用原生标签页。
+- 按 `⌘V` 从剪贴板打开新的 JSON 文档；搜索框、编辑框内仍为普通粘贴。不监听或记录剪贴板。
+- 空白窗口和顶部都有「粘贴 JSON」按钮；「文件 → 输入 JSON…」（`⌘⇧N`）也支持手动输入、粘贴后修正与校验。
+- 普通对象、对象数组、JSON 字符串默认展开到可扫读的值；大容器保留每 500 项分组并随滚动渐进展开。
+- 左侧单行显示 key: value 与类型，收起容器后仍有内容摘要；不必逐个打开 debugInfos 的元素才能看到值。
+- 点击面包屑返回祖先，`⌘[` / `⌘]` 在节点浏览记录间后退、前进；空格或 `⌘Y` 临时放大预览。
+- 选中字段，右侧自动识别内容；也可手动指定图片、HTML、Markdown 或文本。
+- 「原始值」保留 JSON 转义与引号。「内容」显示字符串解码或渲染后的内容。
+- 双击右侧「原始值」正文直接原位编辑，保留点中的光标位置。`⌘E` 是同一编辑入口，不再弹出节点编辑窗口。
+- `⌘F` 搜索字段或值，结果保留祖先链，并高亮匹配文字；支持整个文档 / 当前分支。清空搜索恢复原展开、选中与滚动位置。
+- 右键复制字段名、值、原始 JSON、解析后的 JSON，或导出节点；可一键展开当前分支。
+- 右侧「复制路径」或右键子菜单提供 JSONPath、JSON Pointer、含字符串解析层的完整路径、JavaScript / Python 取值表达式。后两者以 `data` 为根变量，Python 需 `import json`。跨字符串的 JSONPath / Pointer 明确限定为当前字符串内；JS / Python 表达式会自动加入所有 `JSON.parse` / `json.loads`。`⌘⌥C` 复制完整路径。
+- 原位编辑默认「原始 JSON」，可显式切换「文本值」或「解析后的 JSON」。从原始值进入时，引号和转义保持可见；文本模式自动处理引号并保持 String。
+- `⌘↩` 应用当前草稿。切换节点时合法草稿应用到内存；非法草稿留在原节点，其他字段可继续浏览，工具栏可定位待修正草稿。
+- `⌘S` 统一校验当前文档的所有草稿后保存；任一无效时不进行部分写入。上级 / 下级的重叠编辑需先应用或取消现有草稿。
+- 图片预览提供缩放、适合窗口、重试和原图入口；手动内容格式按节点记住。
+- 「显示」菜单可隐藏结构树、切换紧凑 / 舒适行距。左右比例与常用路径格式会记住；业务内容和查看历史不会自动持久化。
+- `⌘Z` 撤销、`⌘⇧Z` 重做。`⌘S` 保存、`⌘⇧S` 另存为、`⌘⌥S` 导出选中节点。粘贴的文档首次保存会选择路径。
+- 图片可点击切换适应窗口 / 原始尺寸；「原图」使用系统默认浏览器。
+
+## 数据与资源使用
+
+- 查看和展开不修改数据；编辑经 JSON 校验后应用到内存，只有保存才写入文件。嵌套字符串内的修改自动逐层转义写回，保持 String 类型。
+- 关闭 / 退出会提示未保存的修改。保存使用原子写入；若检测到磁盘文件被外部修改，会阻止覆盖并提示另存为。导出使用选中节点的当前原始字节。
+- 编辑以字节片段替换，不经过 Double；未修改部分的重复键、数字拼写和空白保持原样。撤销可精确恢复原字节。修改过的字符串外层转义写法可能归一化，但文本含义保留。
+- 本地解析，无账户、遥测、查看历史或后台剪贴板采集。
+- 只有预览图片或 HTML / Markdown 中的图片时，才会请求对应资源服务器。
+- HTML 经 DOMPurify 清理，禁用文档脚本、嵌入框架、表单和导航；渲染组件和字体均随 App 打包。
+- 使用平坦 C 索引定位源数据，不将所有值转换为 Swift 对象；树节点按需创建，大容器每 500 项分组。
+- 保留重复键、64 位以上整数和数值原始拼写，避免通过 Double 转换长 ID。
+- 正常关闭文档会释放文档数据。未使用持久缓存。
+
+## 当前版本边界
+
+- 首版面向 100 MB 以内的单个标准 JSON 文档，未实现 JSONL 或多文件结构对比。
+- 编辑器加载选中节点的完整内容，大节点编辑会额外占用内存。撤销保留最近 50 次，历史片段总量控制在约 64 MB（最后一次操作可超过此值）。
+- 文本面板有 1.5 MB 预览上限；完整内容仍可复制、导出或在左侧分支浏览。
+- 搜索每个超长单值的前 8 MB，最多展示 200 个结果；界面有明确提示。
+- 字符串内最多连续解码 8 层引号，跨字符串嵌套最多 16 层；标准 JSON 结构深度上限 512。
+- 图片 URL 自动识别不依赖文件后缀，非图片网址会显示加载失败，可切换文本或在浏览器打开。
+- 链接的 403、404、过期签名、认证与网络限制不会被绕过。验证样本中的裁图返回 403，原图可访问。
+- 裸 TeX 按教育数据常见写法进行尽力渲染；含歧义或非法公式时保留原文。支持 `$…$`、`$$…$$`、`\(…\)`、`\[…\]`。
+- 当前构建为 Apple Silicon，声明 macOS 13+；实际界面验证在当前 Mac 上完成。
+- 本地 ad-hoc 签名，未进行 Apple 公证。
+
+## 构建和验证
+
+需要 Apple Silicon Mac、macOS 13+、Xcode Command Line Tools（Swift / Clang），以及 Node.js 22.12+ / npm。预览组件及字体已随源码提供；npm 用于构建时的许可证文件和开发测试。
+
+首次克隆后：
+
+```sh
+git clone https://github.com/leafhao/JSONScope.git
+cd JSONScope
+npm ci --ignore-scripts --registry=https://registry.npmjs.org
+./build.sh
+open build/JSONScope.app
+```
+
+验证无需真实业务数据，内置测试使用合成内容：
+
+```sh
+npm run test:core
+npm test
+npm run test:design
+```
+
+可选：运行约 100 MB 合成数据基准，或额外传入本地样例（样例不纳入仓库）：
+
+```sh
+build/JSONScope.app/Contents/MacOS/JSONScope --self-test --benchmark
+build/JSONScope.app/Contents/MacOS/JSONScope --self-test /path/to/request.json /path/to/response.json
+```
+
+App 运行不依赖 Node.js。npm 依赖版本由 package-lock.json 固定，jsdom 仅用于测试。
+
+构建输出位于 `build/JSONScope.app`，可拖入「应用程序」目录。`./build.sh` 会进行本地 ad-hoc 签名；这不是 Apple 公证发行包。
+
+## 仓库内容
+
+- `Sources/`：Swift / AppKit 界面、JSON 索引、编辑与内置核心测试。
+- `Resources/`：图标、离线预览组件、字体及第三方许可证。
+- `Tests/`：富文本渲染与内容清理检查。
+- `Design/`：交互设计文档、合成数据原型与原型测试，详见 [设计说明](Design/README.md)。
+- `build.sh` / `make-icon.swift`：构建与图标生成工具。
+
+`Recovery/`、`build/`、测试截图、自动化日志、`node_modules/` 和本机环境配置均由 `.gitignore` 排除。仓库不包含真实 request / response 数据或用户编辑副本。
+
+主要源码：`Sources/JSONIndex.c` 为 JSON 字节索引，`Sources/Model.swift` 为按需树模型，`Sources/Editing.swift` 为字节编辑、路径及保存逻辑，`Sources/App.swift` 为菜单和文档入口，`Sources/Viewer.swift` / `Sources/Interface.swift` / `Sources/NativeViews.swift` 为原生界面，`Sources/TreeNavigation.swift` / `Sources/Presentation.swift` 为展开、导航及搜索，`Sources/Drafts.swift` / `Sources/DocumentActions.swift` 为草稿事务与文档操作，`Resources/Preview` 为隔离的富文本预览。
+
+第三方许可位于 `Resources/Licenses`。自写部分采用 MIT 许可。

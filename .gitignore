@@ -1,0 +1,9 @@
+build/
+node_modules/
+Recovery/
+output/
+.playwright-cli/
+.DS_Store
+.env
+.env.*
+*.log

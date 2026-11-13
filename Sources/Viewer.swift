@@ -1,0 +1,192 @@
+import AppKit
+import WebKit
+import UniformTypeIdentifiers
+
+final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlineViewDelegate,NSSearchFieldDelegate,NSTextViewDelegate,WKNavigationDelegate,NSMenuDelegate,NSSplitViewDelegate,NSWindowDelegate,NSToolbarDelegate {
+    var jsonDocument:JSONDocument?,root:JSONNode?,currentNode:JSONNode?,sourceURL:URL?
+    var revision=UUID(),savedRevision:UUID?,sourceDigest:Data?
+    var undoEdits:[EditRecord]=[],redoEdits:[EditRecord]=[]
+    var drafts:[NodeIdentity:NodeDraft]=[:]
+    var loadGeneration=0,searchGeneration=0,previewGeneration=0,editGeneration=0,overviewGeneration=0
+    var searchTask:DispatchWorkItem?,validationTask:DispatchWorkItem?
+    var isWorking=false,allowClose=false,isLoading=false,suppressSelection=false,programmaticExpansion=false,programmaticText=false
+    var pendingSaves:[()->Void]=[]
+    var expandedIDs=Set<NodeIdentity>(),manuallyCollapsed=Set<NodeIdentity>()
+    var autoExpansion=true,preparingOverview=false,overviewComplete=false
+    var projection:SearchProjection?,searchSnapshot:(Set<NodeIdentity>,NSPoint,NodeIdentity?)?
+    var searchBranch:[NodeStep]?,searchQuery=""
+    var history:[NodeIdentity]=[],historyIndex = -1,navigatingHistory=false
+    var restoringEditor=false,rawPreviewTruncated=false
+    var formatOverrides:[NodeIdentity:ContentMode]=[:]
+    var nodeScrolls:[NodeIdentity:NSPoint]=[:]
+    var quickPreview:QuickPreview?
+    var currentImageURL:URL?,imageZoom=100
+    var webReady=false,pendingPayload:[String:String]?,previewText="",previewMode:ContentMode = .text,previewNotice=""
+    var onOpenFiles:(([URL])->Void)?,onPaste:(()->Void)?,onRepair:((String)->Void)?
+    let outline=ScopeOutline(),treeScroll=NSScrollView(),search=NSSearchField()
+    let split=NSSplitView(frame:NSRect(x:0,y:0,width:1360,height:720))
+    let left=NSView(frame:NSRect(x:0,y:0,width:585,height:720)),right=NSView(frame:NSRect(x:586,y:0,width:774,height:720))
+    let web:WKWebView
+    let rawScroll=NSScrollView(),rawText=RawValueTextView()
+    let tabs=NSSegmentedControl(labels:["内容","原始值"],trackingMode:.selectOne,target:nil,action:nil)
+    let modes=NSPopUpButton(),editModes=NSPopUpButton(),pathButton=NSPopUpButton(frame:.zero,pullsDown:true)
+    let status=NSTextField(labelWithString:"⌘V 粘贴 JSON · 本地处理"),details=NSTextField(labelWithString:""),fileInfo=NSTextField(labelWithString:"")
+    let titleLabel=NSTextField(labelWithString:"JSONScope")
+    let spinner=NSProgressIndicator(),welcome=NSStackView(),crumbs=NSStackView(),breadcrumbBar=NSStackView()
+    let editBar=NSStackView(),editFooter=NSStackView(),imageTools=NSStackView(),searchTools=NSStackView()
+    let errorLabel=NSTextField(wrappingLabelWithString:""),editHint=NSTextField(labelWithString:"")
+    let searchCount=NSTextField(labelWithString:""),searchScope=NSPopUpButton()
+    var saveButton:NSButton!,editButton:NSButton!,applyButton:NSButton!,draftButton:NSButton!,undoButton:NSButton!,redoButton:NSButton!,expandButton:NSButton!,backButton:NSButton!,forwardButton:NSButton!,pathCopyButton:NSButton!
+    var didSetInitialSplit=false,treeHidden=false,savedTreeFraction:CGFloat=0.43
+    var inputSheet:TextSheet?
+    var quickLookGeneration=0
+    var searchToolsHeight:NSLayoutConstraint?
+    var breadcrumbAddresses:[[NodeStep]]=[]
+    var validatingDrafts=Set<NodeIdentity>()
+    var validationTasks:[NodeIdentity:DispatchWorkItem]=[:]
+    var searchCancellation:WorkCancellation?
+    init(){
+        let config=WKWebViewConfiguration();config.websiteDataStore = .nonPersistent();web=WKWebView(frame:.zero,configuration:config)
+        let w=NSWindow(contentRect:NSRect(x:0,y:0,width:1360,height:850),styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],backing:.buffered,defer:false)
+        w.minSize=NSSize(width:940,height:580);w.title="JSONScope";w.titlebarAppearsTransparent=true;w.toolbarStyle = .unifiedCompact
+        w.tabbingMode = .preferred;w.tabbingIdentifier="JSONScopeDocuments";w.isReleasedWhenClosed=false
+        super.init(window:w);w.delegate=self;w.center();buildUI();updateDocumentState();w.initialFirstResponder=outline;w.makeFirstResponder(outline);web.navigationDelegate=self
+        if let url=Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:"Preview"){web.loadFileURL(url,allowingReadAccessTo:url.deletingLastPathComponent())}
+    }
+    required init?(coder:NSCoder){fatalError()}
+    func button(_ title:String,_ symbol:String,_ action:Selector)->NSButton {
+        let b=NSButton(title:title,target:self,action:action);b.bezelStyle = .rounded;b.controlSize = .small
+        b.image=NSImage(systemSymbolName:symbol,accessibilityDescription:nil);b.imagePosition = title.isEmpty ? .imageOnly:.imageLeading;return b
+    }
+    @objc func openFile(){guard let window,window.attachedSheet==nil else{return};let p=NSOpenPanel();p.allowedContentTypes=[.json,.plainText,.data];p.allowsMultipleSelection=true;p.beginSheetModal(for:window){[weak self] r in if r == .OK{let urls=p.urls;DispatchQueue.main.async{self?.onOpenFiles?(urls)}}}}
+    @objc func pasteJSON(){onPaste?()}
+    func load(url:URL){sourceURL=url;window?.representedURL=url;load(name:url.lastPathComponent){try Data(contentsOf:url,options:.mappedIfSafe)}}
+    func load(data:Data,name:String){sourceURL=nil;load(name:name){data}}
+    func load(name:String,read:@escaping()throws->Data){
+        loadGeneration += 1;let generation=loadGeneration;searchGeneration += 1;previewGeneration += 1;overviewGeneration += 1
+        searchTask?.cancel();isLoading=true;titleLabel.stringValue=name;window?.title=name+" — JSONScope";status.stringValue="正在读取 JSON…";spinner.startAnimation(nil)
+        welcome.isHidden=true;split.isHidden=false;breadcrumbBar.isHidden=false
+        DispatchQueue.global(qos:.userInitiated).async{[weak self] in
+            let result=Result{()->(JSONDocument,PreparedTree,Data) in
+                let d=try JSONDocument(data:read(),name:name);d.prepareLargeEmbedded();let r=JSONNode(d,0,address:[])
+                let plan=PreparedTree(r,budget:d.data.count<8_000_000 && d.count<12_000 ? 12_000:2_000)
+                return (d,plan,DocumentFileStore.digest(d.data))
+            }
+            DispatchQueue.main.async{guard let self,self.loadGeneration==generation else{return};self.isLoading=false;self.spinner.stopAnimation(nil)
+                switch result {
+                case .success(let (doc,plan,digest)):
+                    self.jsonDocument=doc;self.root=plan.root;self.currentNode=nil;self.expandedIDs=plan.expansions;self.overviewComplete=plan.complete;self.manuallyCollapsed=[];self.autoExpansion=true
+                    self.revision=UUID();self.savedRevision=self.sourceURL==nil ? nil:self.revision;self.sourceDigest=self.sourceURL==nil ? nil:digest
+                    self.drafts=[:];self.undoEdits=[];self.redoEdits=[];self.history=[];self.historyIndex = -1;self.projection=nil;self.searchSnapshot=nil;self.search.stringValue="";self.searchQuery="";self.showSearchTools(false)
+                    self.reloadTree(preservingSelection:nil,scroll:.zero);self.selectNode(plan.root,addHistory:true,reveal:false);self.updateDocumentState();self.status.stringValue="选中即预览 · 原始值双击编辑 · ⌘S 保存"
+                    self.window?.makeFirstResponder(self.outline);self.scheduleVisibleExpansion()
+                case .failure(let error):
+                    self.status.stringValue=error.localizedDescription
+                    if self.sourceURL==nil,let data=try? read(),let text=String(data:data,encoding:.utf8){self.onRepair?(text)}
+                    else{self.rawText.isEditable=false;self.rawText.string="无法解析 JSON\n\n"+error.localizedDescription;self.rawScroll.isHidden=false;self.web.isHidden=true}
+                }
+            }
+        }
+    }
+    func setPayload(_ payload:[String:String]){pendingPayload=payload;flushPayload()}
+    func flushPayload(){
+        guard webReady,let payload=pendingPayload,let data=try? JSONSerialization.data(withJSONObject:payload),let text=String(data:data,encoding:.utf8) else{return}
+        pendingPayload=nil;web.evaluateJavaScript("window.renderPayload(\(text));"){[weak self] _,error in if let error{self?.status.stringValue="预览错误："+error.localizedDescription}}
+    }
+    func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){webReady=true;flushPayload()}
+    func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
+        if action.navigationType == .linkActivated {if let u=action.request.url,["http","https"].contains(u.scheme ?? ""){NSWorkspace.shared.open(u)};decisionHandler(.cancel);return}
+        decisionHandler(action.request.url?.isFileURL==true || action.request.url?.absoluteString=="about:blank" ? .allow:.cancel)
+    }
+    func showNode(_ node:JSONNode){
+        previewGeneration += 1;let generation=previewGeneration;refreshBreadcrumbs();refreshPathMenu()
+        previewText="";previewMode = .text;currentImageURL=nil;imageTools.isHidden=true;rawText.canBeginEdit=false;rawText.isEditable=false;editBar.isHidden=true;editFooter.isHidden=true;errorLabel.isHidden=true
+        if drafts[node.identity] != nil {displayDraft(node);return}
+        details.stringValue=node.compactType;tabs.isEnabled=node.groupStart==nil;modes.isHidden=tabs.selectedSegment==1 || !node.isString
+        let override=formatOverrides[node.identity] ?? .auto;modes.selectItem(withTitle:override.rawValue)
+        let raw=tabs.selectedSegment==1;web.isHidden=true;rawScroll.isHidden=false;setRawText("正在准备内容…");status.stringValue=raw ? "原始值 · 双击正文直接编辑":"选中即预览 · 原始值双击编辑"
+        DispatchQueue.global(qos:.userInitiated).async{[weak self] in
+            let limit=1_500_000,length=Int(node.token.end-node.token.start),truncated=length>limit
+            let source=node.document.raw(node.index,limit:limit)
+            var text=truncated ? source:prettyJSON(source),mode:ContentMode = .text,notice=""
+            if truncated{notice="预览已截断；复制或导出可获取完整值。";text += "\n\n…"}
+            if !raw {
+                if let inner=node.embedded {
+                    let big=inner.data.count>limit;text=big ? inner.raw(0,limit:limit):prettyJSON(inner.raw(0));notice=big ? "JSON 字符串预览已截断。":"已解析字符串内容 · 保存时仍保持 String"
+                }else if node.isString {
+                    if truncated{text=node.document.stringPrefix(node.index,limit:limit);notice="长字符串预览已截断。"}
+                    else{text=node.decodedValue();mode=override == .auto ? detectedMode(text):override}
+                }
+            }
+            if mode == .text,text.utf8.count>limit {text=String(decoding:text.utf8.prefix(limit),as:UTF8.self)+"\n\n…";notice="预览已截断；双击编辑会加载完整原始值。"}
+            DispatchQueue.main.async{guard let self,self.previewGeneration==generation,self.currentNode?.identity==node.identity,self.drafts[node.identity]==nil else{return}
+                self.previewText=text;self.previewMode=mode;self.previewNotice=notice;self.rawPreviewTruncated=truncated;self.rawText.canBeginEdit=raw && node.groupStart==nil && !self.isWorking
+                self.details.stringValue=node.compactType+" · "+ByteCountFormatter.string(fromByteCount:Int64(length),countStyle:.file)+(raw ? " · 双击编辑":"")
+                if raw || mode == .text {self.setRawText(text,highlight:raw || node.embedded != nil || !node.isString);self.web.isHidden=true;self.rawScroll.isHidden=false;self.setPayload(["mode":"text","text":""])}
+                else{self.web.isHidden=false;self.rawScroll.isHidden=true;self.setPayload(["mode":mode == .image ? "image":mode.rawValue.lowercased(),"text":text,"notice":notice])}
+                if mode == .image,let url=URL(string:text){self.currentImageURL=url;self.imageTools.isHidden=false;self.imageZoom=100}
+                if !notice.isEmpty{self.status.stringValue=notice}
+                self.restoreRawScroll(node.identity);self.updateDocumentState()
+            }
+        }
+    }
+    func setRawText(_ value:String,highlight:Bool=false){
+        programmaticText=true;rawText.string=value;rawText.undoManager?.removeAllActions();rawText.textColor = .labelColor;programmaticText=false
+        if highlight && value.utf8.count<=1_500_000{colorJSON(value)}
+    }
+    func colorJSON(_ value:String){
+        guard let storage=rawText.textStorage else{return};let ns=value as NSString
+        let old=programmaticText;programmaticText=true
+        let undo=rawText.undoManager,registration=undo?.isUndoRegistrationEnabled==true
+        if registration{undo?.disableUndoRegistration()}
+        defer{if registration{undo?.enableUndoRegistration()};programmaticText=old}
+        storage.beginEditing();storage.addAttributes([.foregroundColor:NSColor.labelColor,.font:NSFont.monospacedSystemFont(ofSize:13,weight:.regular)],range:NSRange(location:0,length:ns.length))
+        let pattern="\"(?:\\\\.|[^\"\\\\])*\"|-?[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|\\b(?:true|false|null)\\b"
+        if let regex=try? NSRegularExpression(pattern:pattern){
+            for match in regex.matches(in:value,range:NSRange(location:0,length:ns.length)) {
+                let token=ns.substring(with:match.range);let end=NSMaxRange(match.range);var p=end
+                while p<ns.length && [UInt16(32),9,10,13].contains(ns.character(at:p)){p += 1}
+                let key=p<ns.length && ns.character(at:p)==58
+                let color:NSColor=key ? .systemBlue:token.first=="\"" ? .systemRed:["true","false","null"].contains(token) ? .systemBlue:.systemGreen
+                storage.addAttribute(.foregroundColor,value:color,range:match.range)
+            }
+        }
+        storage.endEditing()
+    }
+    func saveCurrentScroll(){
+        if let n=currentNode,let d=drafts[n.identity]{var copy=d;if rawText.isEditable,rawText.string != copy.text{copy.text=rawText.string;copy.version += 1;copy.error=nil};copy.selection=rawText.selectedRange();copy.scroll=rawScroll.contentView.bounds.origin;drafts[n.identity]=copy}
+        else if let n=currentNode,!rawScroll.isHidden{nodeScrolls[n.identity]=rawScroll.contentView.bounds.origin}
+    }
+    func restoreRawScroll(_ id:NodeIdentity){rawScroll.contentView.scroll(to:nodeScrolls[id] ?? .zero);rawScroll.reflectScrolledClipView(rawScroll.contentView)}
+    @objc func changePreview(){
+        saveCurrentScroll();if let n=currentNode,drafts[n.identity] != nil {tabs.selectedSegment=1;status.stringValue="编辑草稿已保留；应用或取消后切换内容视图";return}
+        if let n=currentNode{showNode(n)}
+    }
+    @objc func changeContentMode(){guard let n=currentNode else{return};formatOverrides[n.identity]=ContentMode.allCases[modes.indexOfSelectedItem];showNode(n)}
+    @objc func openImage(){if let currentImageURL{NSWorkspace.shared.open(currentImageURL)}}
+    @objc func retryImage(){if let n=currentNode{showNode(n)}}
+    @objc func zoomIn(){imageZoom=min(300,imageZoom+25);web.evaluateJavaScript("window.setImageZoom(\(imageZoom))")}
+    @objc func zoomOut(){imageZoom=max(25,imageZoom-25);web.evaluateJavaScript("window.setImageZoom(\(imageZoom))")}
+    @objc func zoomFit(){imageZoom=100;web.evaluateJavaScript("window.setImageZoom('fit')")}
+    @objc func showQuickPreview(){
+        guard let n=currentNode else{return}
+        if let p=quickPreview,p.window?.isVisible==true{p.close();return}
+        let text:String,mode:String
+        if tabs.selectedSegment==1 || previewMode == .text{text=rawText.string;mode="text"}else{text=previewText;mode=previewMode == .image ? "image":previewMode.rawValue.lowercased()}
+        let p=QuickPreview(title:n.label,payload:["mode":mode,"text":text]);quickPreview=p;p.showWindow(nil);p.window?.makeKeyAndOrderFront(nil)
+    }
+    func copy(_ text:String){NSPasteboard.general.clearContents();NSPasteboard.general.setString(text,forType:.string);status.stringValue="已复制 · \(text.utf8.count.formatted()) 字节"}
+    @objc func copyKey(){if let n=currentNode{copy(n.label)}}
+    @objc func copyValue(){if let n=currentNode,n.groupStart==nil{copy(n.decodedValue())}}
+    @objc func copyRaw(){if let n=currentNode,n.groupStart==nil{copy(n.rawValue())}}
+    @objc func copyParsed(){if let n=currentNode,n.groupStart==nil{copy(n.parsedValue())}}
+    @objc func exportNode(){
+        guard let n=currentNode,n.groupStart==nil,let window,!isWorking else{return}
+        let p=NSSavePanel();p.allowedContentTypes=[.json];p.nameFieldStringValue="node.json"
+        p.beginSheetModal(for:window){[weak self] r in guard r == .OK,let url=p.url else{return};let t=n.token
+            DispatchQueue.global(qos:.userInitiated).async{do{try n.document.data[Int(t.start)..<Int(t.end)].write(to:url,options:.atomic);DispatchQueue.main.async{self?.status.stringValue="已导出 · "+url.lastPathComponent}}catch{DispatchQueue.main.async{self?.showError(error)}}}
+        }
+    }
+    func showError(_ error:Error){if let window{NSAlert(error:error).beginSheetModal(for:window)}}
+    func finishedWork(){isWorking=false;spinner.stopAnimation(nil);updateDocumentState();let tasks=pendingSaves;pendingSaves=[];for task in tasks{DispatchQueue.main.async(execute:task)}}
+}

@@ -1,0 +1,27 @@
+{
+  "name": "jsonscope",
+  "version": "0.3.0",
+  "description": "Local native macOS JSON reader with nested JSON string and rich content previews",
+  "scripts": {
+    "build": "bash build.sh",
+    "test": "node Tests/preview.test.cjs",
+    "test:core": "build/JSONScope.app/Contents/MacOS/JSONScope --self-test",
+    "test:design": "node Design/prototype.test.cjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "dompurify": "3.4.17",
+    "katex": "0.19.1",
+    "marked": "18.2.0"
+  },
+  "devDependencies": {
+    "jsdom": "29.1.1"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}
