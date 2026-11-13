@@ -58,8 +58,7 @@ func runSelfTests(){
                 check(body.children().contains{$0.label=="images"},"nested request images accessible")
             }
             if url.lastPathComponent.contains("#response") {check(html>0 && md>0 && images>0,"response rich content detected")}
-            let ocr=OCRExtractor.make(r,references:OCRExtractor.references(r))
-            samples.append(["file":url.lastPathComponent,"bytes":s.data.count,"indexTokens":s.count,"parseSeconds":s.elapsed,"visitedNodes":nodes,"embeddedJSON":embedded,"html":html,"markdown":md,"imageURL":images,"ocrRegions":ocr?.regions.count ?? 0])
+            samples.append(["file":url.lastPathComponent,"bytes":s.data.count,"indexTokens":s.count,"parseSeconds":s.elapsed,"visitedNodes":nodes,"embeddedJSON":embedded,"html":html,"markdown":md,"imageURL":images])
         }
         if CommandLine.arguments.contains("--benchmark") {
             let file=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".json")

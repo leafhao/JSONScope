@@ -55,7 +55,7 @@ extension ViewerController {
     }
     func displayDraft(_ node:JSONNode){
         guard let draft=drafts[node.identity] else{return}
-        remoteRequest?.cancel();remoteRequest=nil;resourceLoading=false;resourceTools.isHidden=true;ocrTools.isHidden=true
+        remoteRequest?.cancel();remoteRequest=nil;resourceLoading=false;resourceTools.isHidden=true
         previewGeneration += 1;tabs.selectedSegment=1;tabs.isEnabled=true;modes.isHidden=true
         web.isHidden=true;setPayload(["mode":"text","text":""]);rawScroll.isHidden=false;imageTools.isHidden=true
         editBar.isHidden=false;editFooter.isHidden=false;errorLabel.isHidden=false

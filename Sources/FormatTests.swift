@@ -30,22 +30,6 @@ func runFormatTests()throws->Int {
     try check(Base64Image.dataURL(Data("{\"a\":1}".utf8).base64EncodedString())==nil,"encoded JSON is not misidentified as an image")
     try check(Base64Image.dataURL("data:text/html;base64,"+base64)==nil,"nonimage Data URL is not rendered")
     try check(Base64Image.dataURL("data:image/png;base64,invalid!")==nil,"invalid image data is rejected")
-    let ocrText="{\"imageId\":\"page-a\",\"width\":200,\"height\":100,\"words\":[{\"text\":\"第一行\",\"confidence\":0.95,\"bbox\":[10,20,90,40]},{\"text\":\"第二行\",\"coord\":[{\"x\":20,\"y\":50},{\"x\":80,\"y\":50},{\"x\":80,\"y\":70},{\"x\":20,\"y\":70}]},{\"text\":\"无坐标\"}]}"
-    let ocrDoc=try JSONDocument(data:Data(ocrText.utf8),name:"ocr fixture"),ocrRoot=JSONNode(ocrDoc,0)
-    let preview=OCRExtractor.make(ocrRoot,references:["page-a":"https://example.test/page.png"])!
-    try check(preview.regions.count==2,"OCR recognizes bbox and point polygons and skips missing geometry")
-    try check(preview.pages[0]["image"] as? String=="https://example.test/page.png","imageId links OCR to correct original image")
-    try check(preview.regions[0].score==0.95 && preview.regions[0].points[2]==[90,40],"OCR preserves confidence and coordinates")
-    try check(ocrDoc.locate(preview.regions[0].identity.address) != nil,"OCR click address resolves to its JSON node")
-    let nested=try JSONDocument(data:quotedJSON(ocrText),name:"nested OCR")
-    try check(OCRExtractor.make(JSONNode(nested,0),references:[:])?.regions.count==2,"OCR inside JSON string is recognized")
-    let block=try JSONDocument(data:Data("{\"type\":\"text_block\",\"text\":[\"第一行\",\"第二行\"],\"bbox\":[1,2,30,40]}".utf8),name:"OCR block")
-    let blockPreview=OCRExtractor.make(JSONNode(block,0),references:[:])
-    try check(blockPreview?.regions.first?.text=="第一行\n第二行" && blockPreview?.regions.first?.level=="block","OCR text arrays are readable blocks rather than only character boxes")
-    let unit=try JSONDocument(data:Data("{\"type\":\"text_unit\",\"content\":[{\"text\":\"字\",\"bbox\":[1,2,3,4]}]}".utf8),name:"OCR character")
-    try check(OCRExtractor.make(JSONNode(unit,0),references:[:])?.regions.first?.level=="detail","character coordinates inherit the text-unit detail level")
-    let refsDoc=try JSONDocument(data:Data("{\"images\":[{\"imageDetail\":{\"imageId\":\"page-a\",\"imageData\":\"https://example.test/page.png\"}}]}".utf8),name:"image references")
-    try check(OCRExtractor.references(JSONNode(refsDoc,0))["page-a"]=="https://example.test/page.png","request imageDetail mapping is discovered")
     return checks
 }
 private extension String {func chunkedForTest()->String{enumerated().map{($0.offset>0 && $0.offset%24==0 ? "\n":"")+String($0.element)}.joined()}}

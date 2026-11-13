@@ -229,7 +229,7 @@ func prettyJSON(_ text:String) -> String {
     return String(decoding:result,as:UTF8.self)
 }
 
-enum ContentMode:String,CaseIterable {case auto="自动",image="图片",url="链接",html="HTML",markdown="Markdown",ocr="OCR",text="文本"}
+enum ContentMode:String,CaseIterable {case auto="自动",image="图片",url="链接",html="HTML",markdown="Markdown",text="文本"}
 func webResourceURL(_ text:String)->URL? {
     let t=text.trimmingCharacters(in:.whitespacesAndNewlines)
     guard !t.isEmpty,!t.contains(where:{$0.isWhitespace}),let u=URL(string:t),["http","https"].contains(u.scheme?.lowercased() ?? ""),let host=u.host,!host.isEmpty else{return nil}

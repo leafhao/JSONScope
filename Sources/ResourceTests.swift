@@ -14,7 +14,7 @@ private final class ResourceFixtureProtocol:URLProtocol {
 func runResourceTests()throws->Int {
     var checks=0
     func check(_ condition:Bool,_ message:String)throws{guard condition else{throw JSONFailure.invalid("链接预览测试失败："+message,0)};checks += 1}
-    let url=URL(string:"https://resource.example.test/ocr-result.txt")!
+    let url=URL(string:"https://resource.example.test/result.txt")!
     try check(detectedMode(url.absoluteString) == .url,"TXT URL does not become an image")
     try check(detectedMode("https://example.test/api/data?format=json") == .url,"JSON endpoint stays URL until loaded")
     try check(detectedMode("https://example.test/") == .url,"website is not assumed to be an image")

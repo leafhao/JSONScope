@@ -81,9 +81,8 @@ extension ViewerController {
         openResourceJSONButton=button("作为 JSON 打开","curlybraces",#selector(openResourceJSON));openResourceJSONButton.isHidden=true
         resourceTools.orientation = .horizontal;resourceTools.spacing=7;resourceTools.detachesHiddenViews=true
         for v in [loadResourceButton!,button("浏览器打开","arrow.up.right.square",#selector(openResource)),openResourceJSONButton!]{resourceTools.addArrangedSubview(v)};resourceTools.isHidden=true
-        ocrTools.orientation = .horizontal;ocrTools.spacing=7;ocrTools.addArrangedSubview(button("关联图片…","photo",#selector(attachOCRImage)));let ocrHint=NSTextField(labelWithString:"点击识别框查看文字并定位 JSON");ocrHint.font = .systemFont(ofSize:11);ocrHint.textColor=ScopeTheme.muted;ocrTools.addArrangedSubview(ocrHint);ocrTools.isHidden=true
-        let top=NSStackView(views:[tools,editBar,imageTools,resourceTools,ocrTools]);top.orientation = .vertical;top.detachesHiddenViews=true;top.alignment = .leading;top.spacing=7;top.translatesAutoresizingMaskIntoConstraints=false;right.addSubview(top)
-        for row in [tools,editBar,imageTools,resourceTools,ocrTools]{row.widthAnchor.constraint(equalTo:top.widthAnchor).isActive=true}
+        let top=NSStackView(views:[tools,editBar,imageTools,resourceTools]);top.orientation = .vertical;top.detachesHiddenViews=true;top.alignment = .leading;top.spacing=7;top.translatesAutoresizingMaskIntoConstraints=false;right.addSubview(top)
+        for row in [tools,editBar,imageTools,resourceTools]{row.widthAnchor.constraint(equalTo:top.widthAnchor).isActive=true}
         errorLabel.font = .systemFont(ofSize:11);errorLabel.textColor = .systemRed;errorLabel.isHidden=true;errorLabel.translatesAutoresizingMaskIntoConstraints=false
         applyButton=button("应用  ⌘↩","checkmark",#selector(applyCurrentDraft));applyButton.bezelColor = .controlAccentColor
         let cancel=button("取消","xmark",#selector(cancelDraft));let hint=NSTextField(labelWithString:"⌘S 应用并保存");hint.font = .systemFont(ofSize:11);hint.textColor = .secondaryLabelColor
