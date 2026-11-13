@@ -226,10 +226,18 @@ func prettyJSON(_ text:String) -> String {
     return String(decoding:result,as:UTF8.self)
 }
 
-enum ContentMode:String,CaseIterable {case auto="自动",image="图片",html="HTML",markdown="Markdown",text="文本"}
+enum ContentMode:String,CaseIterable {case auto="自动",image="图片",url="链接",html="HTML",markdown="Markdown",text="文本"}
+func webResourceURL(_ text:String)->URL? {
+    let t=text.trimmingCharacters(in:.whitespacesAndNewlines)
+    guard !t.isEmpty,!t.contains(where:{$0.isWhitespace}),let u=URL(string:t),["http","https"].contains(u.scheme?.lowercased() ?? ""),let host=u.host,!host.isEmpty else{return nil}
+    return u
+}
 func detectedMode(_ text:String)->ContentMode {
+    if let url=webResourceURL(text) {
+        let images:Set<String>=["png","jpg","jpeg","gif","webp","avif","heic","heif","bmp","tif","tiff","ico","svg"]
+        return images.contains(url.pathExtension.lowercased()) ? .image:.url
+    }
     let t=String(text.prefix(12000)).trimmingCharacters(in:.whitespacesAndNewlines)
-    if let u=URL(string:t), ["http","https"].contains(u.scheme?.lowercased() ?? ""), !t.contains("\n"), !t.contains(" "){return .image}
     if t.range(of:"</?[A-Za-z][A-Za-z0-9:-]*(?:\\s[^<>]*)?/?>",options:.regularExpression) != nil{return .html}
     if t.contains("$"),t.range(of:"\\$[^$\\n]+\\$",options:.regularExpression) != nil{return .markdown}
     if t.range(of:"\\\\(?:sqrt|frac|dfrac|tfrac|times|div|sum|int|textcircled|pi|alpha|beta|theta|begin)\\b",options:.regularExpression) != nil{return .markdown}

@@ -13,6 +13,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuItemValidation {
         c.onOpenFiles={[weak self] urls in self?.openFiles(urls)}
         c.onPaste={[weak self] in self?.pasteJSON(nil)}
         c.onRepair={[weak self,weak c] text in if let c{self?.showJSONInput(initial:text,owner:c)}}
+        c.onOpenData={[weak self] data,name in guard let self else{return};let target=self.target();target.load(data:data,name:name);target.showWindow(nil)}
         controllers.append(c)
         NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:c.window,queue:.main){[weak self,weak c] _ in self?.controllers.removeAll{$0 === c}}
     }

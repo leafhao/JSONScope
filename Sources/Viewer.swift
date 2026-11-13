@@ -21,6 +21,9 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
     var nodeScrolls:[NodeIdentity:NSPoint]=[:]
     var quickPreview:QuickPreview?
     var currentImageURL:URL?,imageZoom=100
+    var currentResourceURL:URL?,remoteRequest:RemoteResourceLoader?,remoteJSON:Data?,remoteName="",resourceLoading=false
+    var resourceRequestID=UUID()
+    var onOpenData:((Data,String)->Void)?
     var webReady=false,pendingPayload:[String:String]?,previewText="",previewMode:ContentMode = .text,previewNotice=""
     var onOpenFiles:(([URL])->Void)?,onPaste:(()->Void)?,onRepair:((String)->Void)?
     let outline=ScopeOutline(),treeScroll=NSScrollView(),search=NSSearchField()
@@ -33,7 +36,8 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
     let status=NSTextField(labelWithString:"⌘V 粘贴 JSON · 本地处理"),details=NSTextField(labelWithString:""),fileInfo=NSTextField(labelWithString:"")
     let titleLabel=NSTextField(labelWithString:"JSONScope")
     let spinner=NSProgressIndicator(),welcome=NSStackView(),crumbs=NSStackView(),breadcrumbBar=NSStackView()
-    let editBar=NSStackView(),editFooter=NSStackView(),imageTools=NSStackView(),searchTools=NSStackView()
+    let editBar=NSStackView(),editFooter=NSStackView(),imageTools=NSStackView(),resourceTools=NSStackView(),searchTools=NSStackView()
+    var loadResourceButton:NSButton!,openResourceJSONButton:NSButton!
     let errorLabel=NSTextField(wrappingLabelWithString:""),editHint=NSTextField(labelWithString:"")
     let searchCount=NSTextField(labelWithString:""),searchScope=NSPopUpButton()
     var saveButton:NSButton!,editButton:NSButton!,applyButton:NSButton!,draftButton:NSButton!,undoButton:NSButton!,redoButton:NSButton!,expandButton:NSButton!,backButton:NSButton!,forwardButton:NSButton!,pathCopyButton:NSButton!
@@ -99,6 +103,7 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
         decisionHandler(action.request.url?.isFileURL==true || action.request.url?.absoluteString=="about:blank" ? .allow:.cancel)
     }
     func showNode(_ node:JSONNode){
+        remoteRequest?.cancel();remoteRequest=nil;remoteJSON=nil;currentResourceURL=nil;resourceLoading=false;resourceTools.isHidden=true
         previewGeneration += 1;let generation=previewGeneration;refreshBreadcrumbs();refreshPathMenu()
         previewText="";previewMode = .text;currentImageURL=nil;imageTools.isHidden=true;rawText.canBeginEdit=false;rawText.isEditable=false;editBar.isHidden=true;editFooter.isHidden=true;errorLabel.isHidden=true
         if drafts[node.identity] != nil {displayDraft(node);return}
@@ -122,9 +127,10 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
             DispatchQueue.main.async{guard let self,self.previewGeneration==generation,self.currentNode?.identity==node.identity,self.drafts[node.identity]==nil else{return}
                 self.previewText=text;self.previewMode=mode;self.previewNotice=notice;self.rawPreviewTruncated=truncated;self.rawText.canBeginEdit=raw && node.groupStart==nil && !self.isWorking
                 self.details.stringValue=node.compactType+" · "+ByteCountFormatter.string(fromByteCount:Int64(length),countStyle:.file)+(raw ? " · 双击编辑":"")
-                if raw || mode == .text {self.setRawText(text,highlight:raw || node.embedded != nil || !node.isString);self.web.isHidden=true;self.rawScroll.isHidden=false;self.setPayload(["mode":"text","text":""])}
+                if raw || mode == .text || mode == .url {self.setRawText(text,highlight:raw || node.embedded != nil || !node.isString);self.web.isHidden=true;self.rawScroll.isHidden=false;self.setPayload(["mode":"text","text":""])}
                 else{self.web.isHidden=false;self.rawScroll.isHidden=true;self.setPayload(["mode":mode == .image ? "image":mode.rawValue.lowercased(),"text":text,"notice":notice])}
                 if mode == .image,let url=URL(string:text){self.currentImageURL=url;self.imageTools.isHidden=false;self.imageZoom=100}
+                if !raw,mode == .url,let url=webResourceURL(text){self.currentResourceURL=url;self.resourceTools.isHidden=false;self.loadResourceButton.title="加载内容";self.loadResourceButton.isEnabled=true;self.openResourceJSONButton.isHidden=true;self.details.stringValue="URL · "+(url.pathExtension.isEmpty ? "类型待识别":url.pathExtension.uppercased())+" · 加载后按实际内容展示"}
                 if !notice.isEmpty{self.status.stringValue=notice}
                 self.restoreRawScroll(node.identity);self.updateDocumentState()
             }
@@ -164,7 +170,7 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
     }
     @objc func changeContentMode(){guard let n=currentNode else{return};formatOverrides[n.identity]=ContentMode.allCases[modes.indexOfSelectedItem];showNode(n)}
     @objc func openImage(){if let currentImageURL{NSWorkspace.shared.open(currentImageURL)}}
-    @objc func retryImage(){if let n=currentNode{showNode(n)}}
+    @objc func retryImage(){if currentResourceURL != nil{loadResource()}else if let n=currentNode{showNode(n)}}
     @objc func zoomIn(){imageZoom=min(300,imageZoom+25);web.evaluateJavaScript("window.setImageZoom(\(imageZoom))")}
     @objc func zoomOut(){imageZoom=max(25,imageZoom-25);web.evaluateJavaScript("window.setImageZoom(\(imageZoom))")}
     @objc func zoomFit(){imageZoom=100;web.evaluateJavaScript("window.setImageZoom('fit')")}
@@ -172,7 +178,7 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
         guard let n=currentNode else{return}
         if let p=quickPreview,p.window?.isVisible==true{p.close();return}
         let text:String,mode:String
-        if tabs.selectedSegment==1 || previewMode == .text{text=rawText.string;mode="text"}else{text=previewText;mode=previewMode == .image ? "image":previewMode.rawValue.lowercased()}
+        if tabs.selectedSegment==1 || previewMode == .text || previewMode == .url{text=rawText.string;mode="text"}else{text=previewText;mode=previewMode == .image ? "image":previewMode.rawValue.lowercased()}
         let p=QuickPreview(title:n.label,payload:["mode":mode,"text":text]);quickPreview=p;p.showWindow(nil);p.window?.makeKeyAndOrderFront(nil)
     }
     func copy(_ text:String){NSPasteboard.general.clearContents();NSPasteboard.general.setString(text,forType:.string);status.stringValue="已复制 · \(text.utf8.count.formatted()) 字节"}

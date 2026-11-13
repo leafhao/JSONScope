@@ -2,7 +2,7 @@
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>JSONScope</string><key>CFBundleDisplayName</key><string>JSONScope</string>
 <key>CFBundleIdentifier</key><string>dev.longfeihao.JSONScope</string><key>CFBundleExecutable</key><string>JSONScope</string>
-<key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>0.3.0</string><key>CFBundleVersion</key><string>3</string>
+<key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>0.3.1</string><key>CFBundleVersion</key><string>4</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string><key>NSHighResolutionCapable</key><true/>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>

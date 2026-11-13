@@ -76,8 +76,12 @@ extension ViewerController {
         editBar.orientation = .horizontal;editBar.spacing=9;editBar.addArrangedSubview(editModes);editBar.addArrangedSubview(editHint);editBar.addArrangedSubview(NSView());editBar.isHidden=true
         imageTools.orientation = .horizontal;imageTools.spacing=7
         for v in [button("−","minus",#selector(zoomOut)),button("＋","plus",#selector(zoomIn)),button("适合窗口","arrow.down.right.and.arrow.up.left",#selector(zoomFit)),button("重试","arrow.clockwise",#selector(retryImage)),button("原图","arrow.up.right.square",#selector(openImage))]{imageTools.addArrangedSubview(v)};imageTools.isHidden=true
-        let top=NSStackView(views:[tools,editBar,imageTools]);top.orientation = .vertical;top.detachesHiddenViews=true;top.alignment = .leading;top.spacing=7;top.translatesAutoresizingMaskIntoConstraints=false;right.addSubview(top)
-        for row in [tools,editBar,imageTools]{row.widthAnchor.constraint(equalTo:top.widthAnchor).isActive=true}
+        loadResourceButton=button("加载内容","arrow.down.circle",#selector(loadResource));loadResourceButton.toolTip="读取链接，按实际内容识别 JSON、文本、HTML、Markdown 或图片"
+        openResourceJSONButton=button("作为 JSON 打开","curlybraces",#selector(openResourceJSON));openResourceJSONButton.isHidden=true
+        resourceTools.orientation = .horizontal;resourceTools.spacing=7;resourceTools.detachesHiddenViews=true
+        for v in [loadResourceButton!,button("浏览器打开","arrow.up.right.square",#selector(openResource)),openResourceJSONButton!]{resourceTools.addArrangedSubview(v)};resourceTools.isHidden=true
+        let top=NSStackView(views:[tools,editBar,imageTools,resourceTools]);top.orientation = .vertical;top.detachesHiddenViews=true;top.alignment = .leading;top.spacing=7;top.translatesAutoresizingMaskIntoConstraints=false;right.addSubview(top)
+        for row in [tools,editBar,imageTools,resourceTools]{row.widthAnchor.constraint(equalTo:top.widthAnchor).isActive=true}
         errorLabel.font = .systemFont(ofSize:11);errorLabel.textColor = .systemRed;errorLabel.isHidden=true;errorLabel.translatesAutoresizingMaskIntoConstraints=false
         applyButton=button("应用  ⌘↩","checkmark",#selector(applyCurrentDraft));applyButton.bezelColor = .controlAccentColor
         let cancel=button("取消","xmark",#selector(cancelDraft));let hint=NSTextField(labelWithString:"⌘S 应用并保存");hint.font = .systemFont(ofSize:11);hint.textColor = .secondaryLabelColor
