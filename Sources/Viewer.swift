@@ -23,12 +23,13 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
     var currentImageURL:URL?,imageZoom=100
     var currentResourceURL:URL?,remoteRequest:RemoteResourceLoader?,remoteJSON:Data?,remoteName="",resourceLoading=false
     var resourceRequestID=UUID()
+    var currentOCR:OCRPreview?,externalImageReferences:[String:String]=[:]
     var onOpenData:((Data,String)->Void)?
     var webReady=false,pendingPayload:[String:String]?,previewText="",previewMode:ContentMode = .text,previewNotice=""
     var onOpenFiles:(([URL])->Void)?,onPaste:(()->Void)?,onRepair:((String)->Void)?
     let outline=ScopeOutline(),treeScroll=NSScrollView(),search=NSSearchField()
     let split=NSSplitView(frame:NSRect(x:0,y:0,width:1360,height:720))
-    let left=NSView(frame:NSRect(x:0,y:0,width:585,height:720)),right=NSView(frame:NSRect(x:586,y:0,width:774,height:720))
+    let left=NSView(frame:NSRect(x:0,y:0,width:585,height:720)),right=ScopeBackgroundView(frame:NSRect(x:586,y:0,width:774,height:720))
     let web:WKWebView
     let rawScroll=NSScrollView(),rawText=RawValueTextView()
     let tabs=NSSegmentedControl(labels:["内容","原始值"],trackingMode:.selectOne,target:nil,action:nil)
@@ -36,7 +37,7 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
     let status=NSTextField(labelWithString:"⌘V 粘贴 JSON · 本地处理"),details=NSTextField(labelWithString:""),fileInfo=NSTextField(labelWithString:"")
     let titleLabel=NSTextField(labelWithString:"JSONScope")
     let spinner=NSProgressIndicator(),welcome=NSStackView(),crumbs=NSStackView(),breadcrumbBar=NSStackView()
-    let editBar=NSStackView(),editFooter=NSStackView(),imageTools=NSStackView(),resourceTools=NSStackView(),searchTools=NSStackView()
+    let editBar=NSStackView(),editFooter=NSStackView(),imageTools=NSStackView(),resourceTools=NSStackView(),ocrTools=NSStackView(),searchTools=NSStackView()
     var loadResourceButton:NSButton!,openResourceJSONButton:NSButton!
     let errorLabel=NSTextField(wrappingLabelWithString:""),editHint=NSTextField(labelWithString:"")
     let searchCount=NSTextField(labelWithString:""),searchScope=NSPopUpButton()
@@ -55,6 +56,7 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
         w.minSize=NSSize(width:940,height:580);w.title="JSONScope";w.titlebarAppearsTransparent=true;w.toolbarStyle = .unifiedCompact
         w.tabbingMode = .preferred;w.tabbingIdentifier="JSONScopeDocuments";w.isReleasedWhenClosed=false
         super.init(window:w);w.delegate=self;w.center();buildUI();updateDocumentState();w.initialFirstResponder=outline;w.makeFirstResponder(outline);web.navigationDelegate=self
+        web.configuration.userContentController.add(PreviewMessageRelay(owner:self),name:"scope")
         if let url=Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:"Preview"){web.loadFileURL(url,allowingReadAccessTo:url.deletingLastPathComponent())}
     }
     required init?(coder:NSCoder){fatalError()}
@@ -71,14 +73,15 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
         searchTask?.cancel();isLoading=true;titleLabel.stringValue=name;window?.title=name+" — JSONScope";status.stringValue="正在读取 JSON…";spinner.startAnimation(nil)
         welcome.isHidden=true;split.isHidden=false;breadcrumbBar.isHidden=false
         DispatchQueue.global(qos:.userInitiated).async{[weak self] in
-            let result=Result{()->(JSONDocument,PreparedTree,Data) in
-                let d=try JSONDocument(data:read(),name:name);d.prepareLargeEmbedded();let r=JSONNode(d,0,address:[])
+            let result=Result{()->(JSONDocument,PreparedTree,Data,[String:String]) in
+                let bytes=try read(),d=try JSONDocument.open(data:bytes,name:name);d.prepareLargeEmbedded();let r=JSONNode(d,0,address:[])
                 let plan=PreparedTree(r,budget:d.data.count<8_000_000 && d.count<12_000 ? 12_000:2_000)
-                return (d,plan,DocumentFileStore.digest(d.data))
+                return (d,plan,DocumentFileStore.digest(bytes),OCRExtractor.references(r))
             }
             DispatchQueue.main.async{guard let self,self.loadGeneration==generation else{return};self.isLoading=false;self.spinner.stopAnimation(nil)
                 switch result {
-                case .success(let (doc,plan,digest)):
+                case .success(let (doc,plan,digest,imageReferences)):
+                    self.externalImageReferences.merge(imageReferences,uniquingKeysWith:{$1})
                     self.jsonDocument=doc;self.root=plan.root;self.currentNode=nil;self.expandedIDs=plan.expansions;self.overviewComplete=plan.complete;self.manuallyCollapsed=[];self.autoExpansion=true
                     self.revision=UUID();self.savedRevision=self.sourceURL==nil ? nil:self.revision;self.sourceDigest=self.sourceURL==nil ? nil:digest
                     self.drafts=[:];self.undoEdits=[];self.redoEdits=[];self.history=[];self.historyIndex = -1;self.projection=nil;self.searchSnapshot=nil;self.search.stringValue="";self.searchQuery="";self.showSearchTools(false)
@@ -103,6 +106,7 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
         decisionHandler(action.request.url?.isFileURL==true || action.request.url?.absoluteString=="about:blank" ? .allow:.cancel)
     }
     func showNode(_ node:JSONNode){
+        let previousOCR=currentOCR,references=externalImageReferences;currentOCR=nil;ocrTools.isHidden=true
         remoteRequest?.cancel();remoteRequest=nil;remoteJSON=nil;currentResourceURL=nil;resourceLoading=false;resourceTools.isHidden=true
         previewGeneration += 1;let generation=previewGeneration;refreshBreadcrumbs();refreshPathMenu()
         previewText="";previewMode = .text;currentImageURL=nil;imageTools.isHidden=true;rawText.canBeginEdit=false;rawText.isEditable=false;editBar.isHidden=true;editFooter.isHidden=true;errorLabel.isHidden=true
@@ -111,24 +115,37 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
         let override=formatOverrides[node.identity] ?? .auto;modes.selectItem(withTitle:override.rawValue)
         let raw=tabs.selectedSegment==1;web.isHidden=true;rawScroll.isHidden=false;setRawText("正在准备内容…");status.stringValue=raw ? "原始值 · 双击正文直接编辑":"选中即预览 · 原始值双击编辑"
         DispatchQueue.global(qos:.userInitiated).async{[weak self] in
-            let limit=1_500_000,length=Int(node.token.end-node.token.start),truncated=length>limit
-            let source=node.document.raw(node.index,limit:limit)
+            let linesRoot=node.document.format == .jsonLines && node.index==0 && node.groupStart==nil
+            let fileBytes=raw && linesRoot ? try? node.document.fileData():nil
+            let limit=1_500_000,length=fileBytes?.count ?? Int(node.token.end-node.token.start),truncated=length>limit
+            let source=fileBytes.map{String(decoding:$0.prefix(limit),as:UTF8.self)} ?? node.document.raw(node.index,limit:limit)
             var text=truncated ? source:prettyJSON(source),mode:ContentMode = .text,notice=""
+            if raw,linesRoot{text=source;notice="JSONL 原文 · 展开左侧记录后可逐条编辑"}
             if truncated{notice="预览已截断；复制或导出可获取完整值。";text += "\n\n…"}
             if !raw {
                 if let inner=node.embedded {
                     let big=inner.data.count>limit;text=big ? inner.raw(0,limit:limit):prettyJSON(inner.raw(0));notice=big ? "JSON 字符串预览已截断。":"已解析字符串内容 · 保存时仍保持 String"
                 }else if node.isString {
-                    if truncated{text=node.document.stringPrefix(node.index,limit:limit);notice="长字符串预览已截断。"}
+                    let base64Candidate=Base64Image.candidate(node.document.stringPrefix(node.index,limit:128))
+                    if truncated,(base64Candidate || override == .image),length<=140_000_000,let image=Base64Image.dataURL(node.decodedValue()){text=image;mode = .image;notice="Base64 图片 · 本地解码"}
+                    else if truncated{text=node.document.stringPrefix(node.index,limit:limit);notice="长字符串预览已截断。"}
                     else{text=node.decodedValue();mode=override == .auto ? detectedMode(text):override}
+                    if mode == .image,let image=Base64Image.dataURL(text){text=image;notice="Base64 图片 · 本地解码"}
                 }
             }
             if mode == .text,text.utf8.count>limit {text=String(decoding:text.utf8.prefix(limit),as:UTF8.self)+"\n\n…";notice="预览已截断；双击编辑会加载完整原始值。"}
+            var ocr:OCRPreview?
+            if !raw,(override == .auto || override == .ocr) {
+                if let previousOCR,previousOCR.regions.contains(where:{addressContains($0.identity.address,node.address) || addressContains(node.address,$0.identity.address)}){ocr=previousOCR}
+                else if node.expandable{var refs=references;refs.merge(OCRExtractor.references(node),uniquingKeysWith:{$1});ocr=OCRExtractor.make(node,references:refs)}
+                if ocr != nil{mode = .ocr}
+            }
             DispatchQueue.main.async{guard let self,self.previewGeneration==generation,self.currentNode?.identity==node.identity,self.drafts[node.identity]==nil else{return}
-                self.previewText=text;self.previewMode=mode;self.previewNotice=notice;self.rawPreviewTruncated=truncated;self.rawText.canBeginEdit=raw && node.groupStart==nil && !self.isWorking
+                self.previewText=text;self.previewMode=mode;self.previewNotice=notice;self.rawPreviewTruncated=truncated;self.rawText.canBeginEdit=raw && node.groupStart==nil && !linesRoot && !self.isWorking
                 self.details.stringValue=node.compactType+" · "+ByteCountFormatter.string(fromByteCount:Int64(length),countStyle:.file)+(raw ? " · 双击编辑":"")
                 if raw || mode == .text || mode == .url {self.setRawText(text,highlight:raw || node.embedded != nil || !node.isString);self.web.isHidden=true;self.rawScroll.isHidden=false;self.setPayload(["mode":"text","text":""])}
                 else{self.web.isHidden=false;self.rawScroll.isHidden=true;self.setPayload(["mode":mode == .image ? "image":mode.rawValue.lowercased(),"text":text,"notice":notice])}
+                if let ocr,mode == .ocr{self.currentOCR=ocr;self.setPayload(ocr.payload());self.ocrTools.isHidden=false;self.modes.isHidden=false;self.details.stringValue="OCR · \(ocr.regions.count) 个区域 · 点击框定位 JSON"}
                 if mode == .image,let url=URL(string:text){self.currentImageURL=url;self.imageTools.isHidden=false;self.imageZoom=100}
                 if !raw,mode == .url,let url=webResourceURL(text){self.currentResourceURL=url;self.resourceTools.isHidden=false;self.loadResourceButton.title="加载内容";self.loadResourceButton.isEnabled=true;self.openResourceJSONButton.isHidden=true;self.details.stringValue="URL · "+(url.pathExtension.isEmpty ? "类型待识别":url.pathExtension.uppercased())+" · 加载后按实际内容展示"}
                 if !notice.isEmpty{self.status.stringValue=notice}
@@ -137,7 +154,7 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
         }
     }
     func setRawText(_ value:String,highlight:Bool=false){
-        programmaticText=true;rawText.string=value;rawText.undoManager?.removeAllActions();rawText.textColor = .labelColor;programmaticText=false
+        programmaticText=true;rawText.string=value;rawText.undoManager?.removeAllActions();rawText.textColor = ScopeTheme.text;programmaticText=false
         if highlight && value.utf8.count<=1_500_000{colorJSON(value)}
     }
     func colorJSON(_ value:String){
@@ -153,7 +170,7 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
                 let token=ns.substring(with:match.range);let end=NSMaxRange(match.range);var p=end
                 while p<ns.length && [UInt16(32),9,10,13].contains(ns.character(at:p)){p += 1}
                 let key=p<ns.length && ns.character(at:p)==58
-                let color:NSColor=key ? .systemBlue:token.first=="\"" ? .systemRed:["true","false","null"].contains(token) ? .systemBlue:.systemGreen
+                let color:NSColor=key ? ScopeTheme.text:token.first=="\"" ? ScopeTheme.green:ScopeTheme.blue
                 storage.addAttribute(.foregroundColor,value:color,range:match.range)
             }
         }
@@ -169,7 +186,7 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
         if let n=currentNode{showNode(n)}
     }
     @objc func changeContentMode(){guard let n=currentNode else{return};formatOverrides[n.identity]=ContentMode.allCases[modes.indexOfSelectedItem];showNode(n)}
-    @objc func openImage(){if let currentImageURL{NSWorkspace.shared.open(currentImageURL)}}
+    @objc func openImage(){if let currentImageURL,["http","https"].contains(currentImageURL.scheme ?? ""){NSWorkspace.shared.open(currentImageURL)}else{status.stringValue="内嵌图片已在本地显示，可复制原始值保留完整数据"}}
     @objc func retryImage(){if currentResourceURL != nil{loadResource()}else if let n=currentNode{showNode(n)}}
     @objc func zoomIn(){imageZoom=min(300,imageZoom+25);web.evaluateJavaScript("window.setImageZoom(\(imageZoom))")}
     @objc func zoomOut(){imageZoom=max(25,imageZoom-25);web.evaluateJavaScript("window.setImageZoom(\(imageZoom))")}
@@ -177,6 +194,7 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
     @objc func showQuickPreview(){
         guard let n=currentNode else{return}
         if let p=quickPreview,p.window?.isVisible==true{p.close();return}
+        if previewMode == .ocr,let ocr=currentOCR{let p=QuickPreview(title:n.label,payload:ocr.payload());quickPreview=p;p.showWindow(nil);p.window?.makeKeyAndOrderFront(nil);return}
         let text:String,mode:String
         if tabs.selectedSegment==1 || previewMode == .text || previewMode == .url{text=rawText.string;mode="text"}else{text=previewText;mode=previewMode == .image ? "image":previewMode.rawValue.lowercased()}
         let p=QuickPreview(title:n.label,payload:["mode":mode,"text":text]);quickPreview=p;p.showWindow(nil);p.window?.makeKeyAndOrderFront(nil)

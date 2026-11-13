@@ -11,12 +11,15 @@ final class JSONDocument {
     let index: JSIndex
     let name: String
     let elapsed: Double
+    let format:DocumentFormat
+    let originalLines:Data?,originalArray:Data?
     var origin: EmbeddedOrigin?
     private let embeddedLock=NSLock()
     private var embeddedCache:[Int:JSONDocument]=[:]
     private var embeddedFailures=Set<Int>()
     var count: Int { Int(index.count) }
-    init(data: Data, name: String) throws {
+    init(data: Data, name: String,format:DocumentFormat = .json,originalLines:Data?=nil,originalArray:Data?=nil) throws {
+        self.format=format;self.originalLines=originalLines;self.originalArray=originalArray
         self.data = data; self.name = name
         let begin = CFAbsoluteTimeGetCurrent()
         let parsed = data.withUnsafeBytes { raw in js_index(raw.bindMemory(to: UInt8.self).baseAddress, data.count) }
@@ -226,13 +229,14 @@ func prettyJSON(_ text:String) -> String {
     return String(decoding:result,as:UTF8.self)
 }
 
-enum ContentMode:String,CaseIterable {case auto="自动",image="图片",url="链接",html="HTML",markdown="Markdown",text="文本"}
+enum ContentMode:String,CaseIterable {case auto="自动",image="图片",url="链接",html="HTML",markdown="Markdown",ocr="OCR",text="文本"}
 func webResourceURL(_ text:String)->URL? {
     let t=text.trimmingCharacters(in:.whitespacesAndNewlines)
     guard !t.isEmpty,!t.contains(where:{$0.isWhitespace}),let u=URL(string:t),["http","https"].contains(u.scheme?.lowercased() ?? ""),let host=u.host,!host.isEmpty else{return nil}
     return u
 }
 func detectedMode(_ text:String)->ContentMode {
+    if Base64Image.candidate(String(text.prefix(128))),Base64Image.dataURL(text) != nil{return .image}
     if let url=webResourceURL(text) {
         let images:Set<String>=["png","jpg","jpeg","gif","webp","avif","heic","heif","bmp","tif","tiff","ico","svg"]
         return images.contains(url.pathExtension.lowercased()) ? .image:.url

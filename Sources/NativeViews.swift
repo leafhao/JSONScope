@@ -38,7 +38,7 @@ final class RawValueTextView:NSTextView {
 final class SourceRow:NSTableRowView {
     override var interiorBackgroundStyle:NSView.BackgroundStyle {.normal}
     override func drawSelection(in dirtyRect:NSRect){
-        NSColor.controlAccentColor.withAlphaComponent(isEmphasized ? 0.16:0.09).setFill()
+        ScopeTheme.selected.setFill()
         NSBezierPath(roundedRect:bounds.insetBy(dx:3,dy:1),xRadius:5,yRadius:5).fill()
     }
 }
@@ -49,7 +49,7 @@ final class TreeRow:NSTableCellView {
         for v in [icon,label,typeLabel]{v.translatesAutoresizingMaskIntoConstraints=false;addSubview(v)}
         label.maximumNumberOfLines=1;label.cell?.usesSingleLineMode=true;label.cell?.wraps=false
         label.lineBreakMode = .byTruncatingTail;label.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
-        typeLabel.font = .systemFont(ofSize:11);typeLabel.textColor = .secondaryLabelColor;typeLabel.lineBreakMode = .byTruncatingTail
+        typeLabel.font = .systemFont(ofSize:11);typeLabel.textColor = ScopeTheme.muted;typeLabel.lineBreakMode = .byTruncatingTail
         typeLabel.setContentCompressionResistancePriority(.required,for:.horizontal)
         icon.contentTintColor = .tertiaryLabelColor;icon.imageScaling = .scaleProportionallyDown
         NSLayoutConstraint.activate([icon.leadingAnchor.constraint(equalTo:leadingAnchor,constant:2),icon.widthAnchor.constraint(equalToConstant:15),icon.heightAnchor.constraint(equalToConstant:15),icon.centerYAnchor.constraint(equalTo:centerYAnchor),label.leadingAnchor.constraint(equalTo:icon.trailingAnchor,constant:6),label.trailingAnchor.constraint(equalTo:typeLabel.leadingAnchor,constant:-10),label.centerYAnchor.constraint(equalTo:centerYAnchor),typeLabel.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-9),typeLabel.centerYAnchor.constraint(equalTo:centerYAnchor)])
@@ -59,11 +59,11 @@ final class TreeRow:NSTableCellView {
         icon.image=NSImage(systemSymbolName:node.typeSymbol,accessibilityDescription:nil)
         let font=NSFont.monospacedSystemFont(ofSize:12,weight:.regular)
         let key=node.label.replacingOccurrences(of:"\n",with:"↵").replacingOccurrences(of:"\t",with:"⇥")
-        let text=NSMutableAttributedString(string:key,attributes:[.font:font,.foregroundColor:NSColor.labelColor])
+        let text=NSMutableAttributedString(string:key,attributes:[.font:font,.foregroundColor:ScopeTheme.text])
         let value=node.inlineSummary(expanded:expanded).replacingOccurrences(of:"\r\n",with:"↵").replacingOccurrences(of:"\n",with:"↵").replacingOccurrences(of:"\r",with:"↵").replacingOccurrences(of:"\t",with:"⇥")
         if !value.isEmpty {
             text.append(NSAttributedString(string:": ",attributes:[.font:font,.foregroundColor:NSColor.tertiaryLabelColor]))
-            let color:NSColor=node.token.kind==J_STRING ? .systemRed:node.token.kind==J_NUMBER ? .systemGreen:(node.token.kind==J_BOOL || node.token.kind==J_NULL) ? .systemBlue:.secondaryLabelColor
+            let color:NSColor=node.token.kind==J_STRING ? ScopeTheme.green:(node.token.kind==J_NUMBER || node.token.kind==J_BOOL) ? ScopeTheme.blue:ScopeTheme.muted
             text.append(NSAttributedString(string:value,attributes:[.font:font,.foregroundColor:color]))
         }
         if hasDraft{text.append(NSAttributedString(string:"  ●",attributes:[.font:NSFont.systemFont(ofSize:10),.foregroundColor:draftError==true ? NSColor.systemRed:NSColor.controlAccentColor]))}
@@ -76,7 +76,7 @@ final class TreeRow:NSTableCellView {
             }
         }
         label.attributedStringValue=text;typeLabel.stringValue=node.compactType
-        typeLabel.textColor=node.embedded != nil ? .controlAccentColor:.secondaryLabelColor
+        typeLabel.textColor=node.embedded != nil ? ScopeTheme.blue:ScopeTheme.muted
         toolTip=NodePaths(node).logical;setAccessibilityLabel(key+(value.isEmpty ? "":": "+value)+" · "+node.compactType)
     }
 }

@@ -34,6 +34,7 @@ func runSelfTests(){
         check(grouped[1].children()[0].path=="$[500]","group paths preserve original indexes")
         check(detectedMode("https://example.com/a?signature=123") == .url,"extensionless URL is not assumed to be an image")
         passed += try runResourceTests()
+        passed += try runFormatTests()
         check(detectedMode("<p>题干</p>") == .html,"HTML detection")
         check(detectedMode("## 说明\n**内容**") == .markdown,"Markdown detection")
         check(detectedMode("解答 $\\sqrt{3}$") == .markdown,"math detection")
@@ -57,7 +58,8 @@ func runSelfTests(){
                 check(body.children().contains{$0.label=="images"},"nested request images accessible")
             }
             if url.lastPathComponent.contains("#response") {check(html>0 && md>0 && images>0,"response rich content detected")}
-            samples.append(["file":url.lastPathComponent,"bytes":s.data.count,"indexTokens":s.count,"parseSeconds":s.elapsed,"visitedNodes":nodes,"embeddedJSON":embedded,"html":html,"markdown":md,"imageURL":images])
+            let ocr=OCRExtractor.make(r,references:OCRExtractor.references(r))
+            samples.append(["file":url.lastPathComponent,"bytes":s.data.count,"indexTokens":s.count,"parseSeconds":s.elapsed,"visitedNodes":nodes,"embeddedJSON":embedded,"html":html,"markdown":md,"imageURL":images,"ocrRegions":ocr?.regions.count ?? 0])
         }
         if CommandLine.arguments.contains("--benchmark") {
             let file=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".json")

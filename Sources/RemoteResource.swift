@@ -24,9 +24,9 @@ struct RemoteResource {
     }
     static func decode(_ data:Data,mime:String,url:URL)throws->RemoteResource {
         if isImage(data,mime:mime){return RemoteResource(mode:.image,text:url.absoluteString,json:nil,bytes:data.count)}
-        if let doc=try? JSONDocument(data:data,name:"URL content") {
+        if let doc=try? JSONDocument.open(data:data,name:url.lastPathComponent) {
             let limit=1_500_000,raw=doc.raw(0,limit:limit)
-            var text=data.count>limit ? raw:prettyJSON(raw)
+            var text=doc.data.count>limit ? raw:prettyJSON(raw)
             let truncated=text.utf8.count>limit || data.count>limit
             if text.utf8.count>limit{text=String(decoding:text.utf8.prefix(limit),as:UTF8.self)}
             if truncated{text += "\n\n… 预览已截断，选择「作为 JSON 打开」查看完整内容。"}

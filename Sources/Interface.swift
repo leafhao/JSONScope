@@ -14,7 +14,7 @@ extension ViewerController {
         backButton=button("","chevron.left",#selector(goBack));backButton.toolTip="后退 ⌘[";backButton.setAccessibilityLabel("后退")
         forwardButton=button("","chevron.right",#selector(goForward));forwardButton.toolTip="前进 ⌘]";forwardButton.setAccessibilityLabel("前进")
         crumbs.orientation = .horizontal;crumbs.spacing=1;crumbs.setContentHuggingPriority(.defaultLow,for:.horizontal);crumbs.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
-        pathCopyButton=button("复制路径","link",#selector(copyPath));pathCopyButton.toolTip="复制常用格式路径 ⌥⌘C"
+        pathCopyButton=button(pathCopyTitle,"link",#selector(copyPath));pathCopyButton.setContentCompressionResistancePriority(.required,for:.horizontal)
         pathButton.addItem(withTitle:"");pathButton.image=NSImage(systemSymbolName:"chevron.down",accessibilityDescription:"选择路径格式");pathButton.toolTip="选择路径格式";pathButton.setAccessibilityLabel("选择路径格式");pathButton.controlSize = .small
         for v in [backButton!,forwardButton!,crumbs,pathCopyButton!,pathButton]{breadcrumbBar.addArrangedSubview(v)}
         split.isVertical=true;split.dividerStyle = .thin;split.delegate=self;split.translatesAutoresizingMaskIntoConstraints=false;split.addSubview(left);split.addSubview(right);outer.addSubview(split)
@@ -25,6 +25,7 @@ extension ViewerController {
         let local=NSTextField(labelWithString:"本地");local.font = .systemFont(ofSize:11);local.textColor = .tertiaryLabelColor
         let bottom=NSStackView(views:[spinner,local,status,NSView(),fileInfo]);bottom.spacing=9;bottom.translatesAutoresizingMaskIntoConstraints=false;outer.addSubview(bottom)
         NSLayoutConstraint.activate([breadcrumbBar.leadingAnchor.constraint(equalTo:outer.leadingAnchor),breadcrumbBar.trailingAnchor.constraint(equalTo:outer.trailingAnchor),breadcrumbBar.topAnchor.constraint(equalTo:outer.safeAreaLayoutGuide.topAnchor),breadcrumbBar.heightAnchor.constraint(equalToConstant:36),split.leadingAnchor.constraint(equalTo:outer.leadingAnchor),split.trailingAnchor.constraint(equalTo:outer.trailingAnchor),split.topAnchor.constraint(equalTo:breadcrumbBar.bottomAnchor),split.bottomAnchor.constraint(equalTo:divider.topAnchor),divider.leadingAnchor.constraint(equalTo:outer.leadingAnchor),divider.trailingAnchor.constraint(equalTo:outer.trailingAnchor),divider.bottomAnchor.constraint(equalTo:bottom.topAnchor,constant:-7),bottom.leadingAnchor.constraint(equalTo:outer.leadingAnchor,constant:14),bottom.trailingAnchor.constraint(equalTo:outer.trailingAnchor,constant:-14),bottom.bottomAnchor.constraint(equalTo:outer.bottomAnchor,constant:-7),bottom.heightAnchor.constraint(equalToConstant:18)])
+        window.backgroundColor=ScopeTheme.chrome
         buildTreeUI();buildInspectorUI()
         welcome.orientation = .vertical;welcome.spacing=16;welcome.alignment = .centerX;welcome.translatesAutoresizingMaskIntoConstraints=false;outer.addSubview(welcome)
         let logo=NSImageView(image:NSImage(systemSymbolName:"curlybraces",accessibilityDescription:nil)!);logo.contentTintColor = .tertiaryLabelColor;logo.widthAnchor.constraint(equalToConstant:36).isActive=true;logo.heightAnchor.constraint(equalToConstant:36).isActive=true;logo.imageScaling = .scaleProportionallyUpOrDown
@@ -37,7 +38,7 @@ extension ViewerController {
         NSLayoutConstraint.activate([welcome.centerXAnchor.constraint(equalTo:outer.centerXAnchor),welcome.centerYAnchor.constraint(equalTo:outer.centerYAnchor),welcome.widthAnchor.constraint(lessThanOrEqualTo:outer.widthAnchor,constant:-60)])
         split.isHidden=true;breadcrumbBar.isHidden=true;window.toolbar=toolbar
         NotificationCenter.default.addObserver(forName:NSWindow.didBecomeMainNotification,object:window,queue:.main){[weak self] _ in
-            guard let self,!self.didSetInitialSplit else{return};self.didSetInitialSplit=true
+            guard let self else{return};self.refreshPathMenu();guard !self.didSetInitialSplit else{return};self.didSetInitialSplit=true
             DispatchQueue.main.async{self.window?.contentView?.layoutSubtreeIfNeeded();let saved=UserDefaults.standard.double(forKey:"treeFraction");let f=saved>0 ? saved:0.43;self.split.setPosition(self.split.bounds.width*f,ofDividerAt:0)}
         }
     }
@@ -50,12 +51,12 @@ extension ViewerController {
         let clear=button("清除","xmark",#selector(clearSearch));searchTools.orientation = .horizontal;searchTools.spacing=7;searchTools.translatesAutoresizingMaskIntoConstraints=false
         for v in [searchCount,NSView(),searchScope,clear]{searchTools.addArrangedSubview(v)}
         left.addSubview(searchTools);searchTools.isHidden=true;searchToolsHeight=searchTools.heightAnchor.constraint(equalToConstant:0);searchToolsHeight?.isActive=true
-        treeScroll.translatesAutoresizingMaskIntoConstraints=false;treeScroll.hasVerticalScroller=true;treeScroll.hasHorizontalScroller=false;treeScroll.autohidesScrollers=true;treeScroll.drawsBackground=true;treeScroll.backgroundColor = .controlBackgroundColor
+        treeScroll.translatesAutoresizingMaskIntoConstraints=false;treeScroll.hasVerticalScroller=true;treeScroll.hasHorizontalScroller=false;treeScroll.autohidesScrollers=true;treeScroll.drawsBackground=true;treeScroll.backgroundColor = ScopeTheme.soft
         outline.rowHeight=UserDefaults.standard.bool(forKey:"comfortableRows") ? 30:26;outline.indentationPerLevel=15;outline.intercellSpacing=NSSize(width:0,height:0);outline.style = .plain;outline.headerView=nil
         let column=NSTableColumn(identifier:NSUserInterfaceItemIdentifier("node"));column.minWidth=100;column.width=580;outline.addTableColumn(column);outline.outlineTableColumn=column
         outline.autoresizesOutlineColumn=false
         outline.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle;outline.autoresizingMask=[.width];outline.dataSource=self;outline.delegate=self;outline.allowsEmptySelection=false
-        outline.backgroundColor = .controlBackgroundColor;treeScroll.documentView=outline;left.addSubview(treeScroll)
+        outline.backgroundColor = ScopeTheme.soft;treeScroll.documentView=outline;left.addSubview(treeScroll)
         outline.onPreview={[weak self] in self?.showQuickPreview()};outline.onEdit={[weak self] in self?.editNode()}
         let context=NSMenu();context.delegate=self;outline.menu=context
         NSLayoutConstraint.activate([tools.leadingAnchor.constraint(equalTo:left.leadingAnchor,constant:10),tools.trailingAnchor.constraint(equalTo:left.trailingAnchor,constant:-8),tools.topAnchor.constraint(equalTo:left.topAnchor,constant:8),tools.heightAnchor.constraint(equalToConstant:28),searchTools.leadingAnchor.constraint(equalTo:tools.leadingAnchor),searchTools.trailingAnchor.constraint(equalTo:tools.trailingAnchor),searchTools.topAnchor.constraint(equalTo:tools.bottomAnchor,constant:4),treeScroll.leadingAnchor.constraint(equalTo:left.leadingAnchor),treeScroll.trailingAnchor.constraint(equalTo:left.trailingAnchor),treeScroll.topAnchor.constraint(equalTo:searchTools.bottomAnchor,constant:5),treeScroll.bottomAnchor.constraint(equalTo:left.bottomAnchor)])
@@ -80,8 +81,9 @@ extension ViewerController {
         openResourceJSONButton=button("作为 JSON 打开","curlybraces",#selector(openResourceJSON));openResourceJSONButton.isHidden=true
         resourceTools.orientation = .horizontal;resourceTools.spacing=7;resourceTools.detachesHiddenViews=true
         for v in [loadResourceButton!,button("浏览器打开","arrow.up.right.square",#selector(openResource)),openResourceJSONButton!]{resourceTools.addArrangedSubview(v)};resourceTools.isHidden=true
-        let top=NSStackView(views:[tools,editBar,imageTools,resourceTools]);top.orientation = .vertical;top.detachesHiddenViews=true;top.alignment = .leading;top.spacing=7;top.translatesAutoresizingMaskIntoConstraints=false;right.addSubview(top)
-        for row in [tools,editBar,imageTools,resourceTools]{row.widthAnchor.constraint(equalTo:top.widthAnchor).isActive=true}
+        ocrTools.orientation = .horizontal;ocrTools.spacing=7;ocrTools.addArrangedSubview(button("关联图片…","photo",#selector(attachOCRImage)));let ocrHint=NSTextField(labelWithString:"点击识别框查看文字并定位 JSON");ocrHint.font = .systemFont(ofSize:11);ocrHint.textColor=ScopeTheme.muted;ocrTools.addArrangedSubview(ocrHint);ocrTools.isHidden=true
+        let top=NSStackView(views:[tools,editBar,imageTools,resourceTools,ocrTools]);top.orientation = .vertical;top.detachesHiddenViews=true;top.alignment = .leading;top.spacing=7;top.translatesAutoresizingMaskIntoConstraints=false;right.addSubview(top)
+        for row in [tools,editBar,imageTools,resourceTools,ocrTools]{row.widthAnchor.constraint(equalTo:top.widthAnchor).isActive=true}
         errorLabel.font = .systemFont(ofSize:11);errorLabel.textColor = .systemRed;errorLabel.isHidden=true;errorLabel.translatesAutoresizingMaskIntoConstraints=false
         applyButton=button("应用  ⌘↩","checkmark",#selector(applyCurrentDraft));applyButton.bezelColor = .controlAccentColor
         let cancel=button("取消","xmark",#selector(cancelDraft));let hint=NSTextField(labelWithString:"⌘S 应用并保存");hint.font = .systemFont(ofSize:11);hint.textColor = .secondaryLabelColor
@@ -90,7 +92,7 @@ extension ViewerController {
         let bottom=NSStackView(views:[errorLabel,editFooter,details]);bottom.orientation = .vertical;bottom.detachesHiddenViews=true;bottom.alignment = .leading;bottom.spacing=8;bottom.translatesAutoresizingMaskIntoConstraints=false;right.addSubview(bottom)
         for v in [errorLabel,editFooter,details]{v.widthAnchor.constraint(equalTo:bottom.widthAnchor).isActive=true}
         rawScroll.translatesAutoresizingMaskIntoConstraints=false;rawScroll.hasVerticalScroller=true;rawScroll.autohidesScrollers=true;rawScroll.documentView=rawText
-        rawText.isEditable=false;rawText.isSelectable=true;rawText.isRichText=false;rawText.font = .monospacedSystemFont(ofSize:13,weight:.regular);rawText.textContainerInset=NSSize(width:24,height:20);rawText.autoresizingMask=[.width];rawText.isVerticallyResizable=true;rawText.isHorizontallyResizable=false;rawText.textContainer?.widthTracksTextView=true
+        rawText.backgroundColor=ScopeTheme.background;rawText.isEditable=false;rawText.isSelectable=true;rawText.isRichText=false;rawText.font = .monospacedSystemFont(ofSize:13,weight:.regular);rawText.textContainerInset=NSSize(width:24,height:20);rawText.autoresizingMask=[.width];rawText.isVerticallyResizable=true;rawText.isHorizontallyResizable=false;rawText.textContainer?.widthTracksTextView=true
         rawText.layoutManager?.allowsNonContiguousLayout=true;rawText.isContinuousSpellCheckingEnabled=false;rawText.delegate=self;rawText.allowsUndo=true;rawText.isAutomaticQuoteSubstitutionEnabled=false;rawText.isAutomaticDashSubstitutionEnabled=false;rawText.isAutomaticTextReplacementEnabled=false;rawText.isAutomaticSpellingCorrectionEnabled=false;rawText.setAccessibilityLabel("原始值正文，双击直接编辑")
         rawText.onBeginEdit={[weak self] caret,scroll in self?.beginInlineEdit(caret:caret,scroll:scroll)};rawText.onApply={[weak self] in self?.applyCurrentDraft()};rawText.onLeave={[weak self] in self?.saveCurrentScroll();self?.window?.makeFirstResponder(self?.outline)}
         web.translatesAutoresizingMaskIntoConstraints=false;right.addSubview(web);right.addSubview(rawScroll)

@@ -20,8 +20,10 @@ function renderBareMath(holder){
   }
 }
 function renderPayload(payload){
+  window.selectOCRBox=null;
   const version=++renderVersion;content.querySelectorAll('img').forEach(img=>img.removeAttribute('src'));content.replaceChildren();window.scrollTo(0,0);
   if(payload.notice){const notice=textElement('div',payload.notice);notice.className='notice';content.append(notice);}
+  if(payload.mode==='ocr'){renderOCR(payload.text);return;}
   if(payload.mode==='image'){
     const wrap=document.createElement('div');wrap.className='image-wrap';
     const info=textElement('div','正在加载图片…');info.className='image-info';
@@ -52,6 +54,50 @@ function renderPayload(payload){
   content.append(textElement('pre',payload.text));
 }
 window.renderPayload=renderPayload;
+
+function renderOCR(source){
+  let data;try{data=JSON.parse(source);}catch{content.append(textElement('p','OCR 数据无法解析'));return;}
+  const pages=data.pages||[],boxes=data.boxes||[];let page=pages.find(p=>p.id===data.selectedPage)||pages[0],selected=-1,showDetails=false,scale=1;
+  const tools=document.createElement('div');tools.className='ocr-controls';
+  const select=document.createElement('select');select.setAttribute('aria-label','OCR 页面');pages.forEach((p,i)=>{const o=textElement('option',`第 ${i+1} 页`);o.value=String(i);select.append(o);});select.value=String(Math.max(0,pages.indexOf(page)));tools.append(select);
+  const levels=document.createElement('input');levels.type='checkbox';levels.id='ocr-levels';const label=textElement('label','全部层级');label.prepend(levels);tools.append(label);
+  const count=textElement('span','');tools.append(count);content.append(tools);
+  const viewport=document.createElement('div');viewport.className='ocr-viewport';const stage=document.createElement('div');stage.className='ocr-stage';viewport.append(stage);content.append(viewport);
+  const details=textElement('div','点击识别框查看文字、置信度，并定位左侧 JSON。');details.className='ocr-details';details.setAttribute('aria-live','polite');content.append(details);
+  const list=document.createElement('div');list.className='ocr-list';content.append(list);
+  function pick(index,notify=true){
+    selected=index;const box=boxes.find(b=>b.index===index);if(!box)return;
+    stage.querySelectorAll('polygon').forEach(p=>p.classList.toggle('selected',Number(p.dataset.index)===index));list.querySelectorAll('button').forEach(b=>b.classList.toggle('selected',Number(b.dataset.index)===index));
+    details.replaceChildren(textElement('strong',`区域 ${index+1}`),textElement('pre',box.text));
+    if(typeof box.score==='number')details.append(textElement('span',`置信度：${(box.score>1?box.score:box.score*100).toFixed(2)}%`));
+    else details.append(textElement('span','置信度：原数据未提供'));
+    if(notify)window.webkit?.messageHandlers?.scope?.postMessage({type:'ocr-select',index});
+  }
+  window.selectOCRBox=index=>pick(index,false);
+  function draw(){
+    stage.replaceChildren();list.replaceChildren();if(!page)return;
+    const visible=boxes.filter(b=>b.page===page.id&&(showDetails||b.level!=='detail'));
+    const actual=visible.length?visible:boxes.filter(b=>b.page===page.id);count.textContent=`${actual.length} 个区域`;
+    let width=Number(page.width)||Math.max(1,...actual.flatMap(b=>b.points.map(p=>p[0]))),height=Number(page.height)||Math.max(1,...actual.flatMap(b=>b.points.map(p=>p[1])));
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox',`0 0 ${width} ${height}`);svg.setAttribute('aria-label','OCR 识别框');stage.style.aspectRatio=`${width}/${height}`;stage.style.width=`${scale*100}%`;
+    if(/^(https?:\/\/|data:image\/)/i.test(page.image||'')){
+      const img=new Image();img.referrerPolicy='no-referrer';img.alt='OCR 原图';
+      img.onload=()=>{if(!page.width||!page.height){width=img.naturalWidth;height=img.naturalHeight;svg.setAttribute('viewBox',`0 0 ${width} ${height}`);stage.style.aspectRatio=`${width}/${height}`;paint();}};
+      img.onerror=()=>{const error=textElement('div','原图加载失败，可通过「关联图片…」选择本地图片。');error.className='ocr-image-error';viewport.prepend(error);};img.src=page.image;stage.append(img);
+    }else{const info=textElement('div','尚未关联原图：可通过上方「关联图片…」选择图片。识别框仍可点击。');info.className='ocr-image-error';stage.append(info);}
+    stage.append(svg);
+    function paint(){svg.replaceChildren();for(const box of actual){
+      const polygon=document.createElementNS('http://www.w3.org/2000/svg','polygon'),normalized=box.points.every(p=>p[0]>=0&&p[0]<=1&&p[1]>=0&&p[1]<=1);
+      polygon.setAttribute('points',box.points.map(p=>`${p[0]*(normalized?width:1)},${p[1]*(normalized?height:1)}`).join(' '));polygon.dataset.index=String(box.index);polygon.setAttribute('tabindex','0');polygon.setAttribute('role','button');polygon.setAttribute('aria-label',`识别框 ${box.index+1}：${box.text.slice(0,70)}`);
+      polygon.addEventListener('click',()=>pick(box.index));polygon.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(box.index);}});svg.append(polygon);
+    }}paint();
+    for(const box of actual){const button=textElement('button',`${box.index+1}. ${box.text.slice(0,100)}`);button.dataset.index=String(box.index);button.addEventListener('click',()=>pick(box.index));list.append(button);}
+    if(selected>=0)pick(selected,false);
+  }
+  select.onchange=()=>{page=pages[Number(select.value)];selected=-1;window.webkit?.messageHandlers?.scope?.postMessage({type:'ocr-page',page:page.id});draw();};levels.onchange=()=>{showDetails=levels.checked;draw();};
+  for(const [title,change] of [['−',-.25],['＋',.25],['适合窗口',0]]){const button=textElement('button',title);button.onclick=()=>{scale=change?Math.max(.5,Math.min(3,scale+change)):1;stage.style.width=`${scale*100}%`;};tools.append(button);}
+  draw();
+}
 
 window.setImageZoom=function(value){
   const wrap=content.querySelector('.image-wrap'),img=wrap?.querySelector('img');if(!img)return;

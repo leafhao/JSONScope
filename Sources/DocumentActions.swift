@@ -5,7 +5,8 @@ extension ViewerController {
     func updateDocumentState(){
         window?.isDocumentEdited=hasUnsavedChanges
         saveButton?.isEnabled=jsonDocument != nil && !isWorking && (hasUnsavedChanges || !drafts.isEmpty)
-        editButton?.isEnabled=currentNode != nil && currentNode?.groupStart==nil && !isWorking
+        let linesRoot=currentNode?.document.format == .jsonLines && currentNode?.index==0 && currentNode?.groupStart==nil
+        editButton?.isEnabled=currentNode != nil && currentNode?.groupStart==nil && !linesRoot && !isWorking
         undoButton?.isEnabled = !undoEdits.isEmpty && !isWorking;redoButton?.isEnabled = !redoEdits.isEmpty && !isWorking
         let changed=drafts.values.filter{$0.isChanged},errors=changed.filter{$0.error != nil}
         draftButton?.isHidden=false;draftButton?.title=errors.isEmpty ? "\(changed.count) 处草稿":"\(errors.count) 处待修正";draftButton?.contentTintColor=errors.isEmpty ? .controlAccentColor:.systemRed
@@ -16,7 +17,7 @@ extension ViewerController {
             else if !changed.isEmpty,index==nil {let position=toolbar.items.firstIndex{$0.itemIdentifier.rawValue=="undo"} ?? toolbar.items.count;toolbar.insertItem(withItemIdentifier:.init("drafts"),at:position)}
         }
         if let doc=jsonDocument {fileInfo.stringValue=ByteCountFormatter.string(fromByteCount:Int64(doc.data.count),countStyle:.file);window?.subtitle=hasUnsavedChanges ? "未保存":""}
-        rawText.canBeginEdit=tabs.selectedSegment==1 && currentNode?.groupStart==nil && !isWorking && drafts[currentNode?.identity ?? NodeIdentity(address:[])]==nil
+        rawText.canBeginEdit=tabs.selectedSegment==1 && currentNode?.groupStart==nil && !linesRoot && !isWorking && drafts[currentNode?.identity ?? NodeIdentity(address:[])]==nil
         pathCopyButton?.isEnabled=currentNode != nil && currentNode?.groupStart==nil
         if !editBar.isHidden,let n=currentNode,let draft=drafts[n.identity] {
             rawText.isEditable = !isWorking
@@ -34,6 +35,7 @@ extension ViewerController {
     @objc func editNode(){beginInlineEdit(caret:0,scroll:.zero)}
     func beginInlineEdit(caret:Int,scroll:NSPoint){
         guard let n=currentNode,n.groupStart==nil,let doc=jsonDocument,!isWorking,window?.attachedSheet==nil else{return}
+        if doc.format == .jsonLines,n.index==0{status.stringValue="请展开 JSONL 记录后逐条编辑；保存仍保持逐行格式";return}
         saveCurrentScroll()
         if drafts[n.identity] != nil {displayDraft(n);window?.makeFirstResponder(rawText);return}
         let overlapping=drafts.values.filter{$0.identity != n.identity && (addressContains($0.identity.address,n.address) || addressContains(n.address,$0.identity.address))}
@@ -53,7 +55,7 @@ extension ViewerController {
     }
     func displayDraft(_ node:JSONNode){
         guard let draft=drafts[node.identity] else{return}
-        remoteRequest?.cancel();remoteRequest=nil;resourceLoading=false;resourceTools.isHidden=true
+        remoteRequest?.cancel();remoteRequest=nil;resourceLoading=false;resourceTools.isHidden=true;ocrTools.isHidden=true
         previewGeneration += 1;tabs.selectedSegment=1;tabs.isEnabled=true;modes.isHidden=true
         web.isHidden=true;setPayload(["mode":"text","text":""]);rawScroll.isHidden=false;imageTools.isHidden=true
         editBar.isHidden=false;editFooter.isHidden=false;errorLabel.isHidden=false
@@ -163,7 +165,7 @@ extension ViewerController {
         guard let doc=jsonDocument,let record=(reverse ? undoEdits.last:redoEdits.last) else{return}
         isWorking=true;rawText.isEditable=false;spinner.startAnimation(nil);updateDocumentState()
         DispatchQueue.global(qos:.userInitiated).async{[weak self] in
-            let result=Result{let d=try JSONDocument(data:record.applying(to:doc.data,reverse:reverse),name:doc.name);d.prepareLargeEmbedded();return PreparedTree(JSONNode(d,0,address:[]),budget:d.data.count<8_000_000 && d.count<12_000 ? 12_000:2_000)}
+            let result=Result{let d=try JSONDocument(data:record.applying(to:doc.data,reverse:reverse),name:doc.name,format:doc.format,originalLines:doc.originalLines,originalArray:doc.originalArray);d.prepareLargeEmbedded();return PreparedTree(JSONNode(d,0,address:[]),budget:d.data.count<8_000_000 && d.count<12_000 ? 12_000:2_000)}
             DispatchQueue.main.async{guard let self else{return};switch result {
             case .success(let tree):if reverse{self.undoEdits.removeLast();self.redoEdits.append(record);self.revision=record.beforeRevision}else{self.redoEdits.removeLast();self.undoEdits.append(record);self.revision=record.afterRevision};self.installTree(tree,selection:NodeIdentity(address:record.address));self.status.stringValue=reverse ? "已撤销修改":"已重做修改"
             case .failure(let error):self.showError(error)
@@ -178,7 +180,7 @@ extension ViewerController {
         saveCurrentScroll()
         if !drafts.isEmpty {applyDrafts(Array(drafts.values),jumpOnError:true){[weak self] ok in if ok{self?.save(as:saveAs,completion:completion)}else{completion(false)}};return}
         if !saveAs,let url=sourceURL{write(to:url,completion:completion);return}
-        let p=NSSavePanel();p.allowedContentTypes=[.json];p.nameFieldStringValue=sourceURL?.lastPathComponent ?? "Untitled.json"
+        let p=NSSavePanel();let lines=jsonDocument?.format == .jsonLines;p.allowedContentTypes=lines ? [.plainText,.data]:[.json];p.nameFieldStringValue=sourceURL?.lastPathComponent ?? (lines ? "Untitled.jsonl":"Untitled.json")
         p.beginSheetModal(for:window){[weak self] result in guard let self,result == .OK,let url=p.url else{completion(false);return};self.write(to:url,completion:completion)}
     }
     func write(to url:URL,completion:@escaping(Bool)->Void){
@@ -186,7 +188,7 @@ extension ViewerController {
         isWorking=true;updateDocumentState();spinner.startAnimation(nil);status.stringValue="正在保存…"
         let capturedRevision=revision,expected=(url.standardizedFileURL==sourceURL?.standardizedFileURL) ? sourceDigest:nil
         DispatchQueue.global(qos:.userInitiated).async{[weak self] in
-            let result=Result{try DocumentFileStore.write(doc.data,to:url,expectedDigest:expected)}
+            let result=Result{try DocumentFileStore.write(doc.fileData(),to:url,expectedDigest:expected)}
             DispatchQueue.main.async{guard let self else{completion(false);return};switch result {
             case .success(let digest):self.sourceURL=url;self.sourceDigest=digest;self.savedRevision=capturedRevision;self.window?.representedURL=url;self.window?.title=url.lastPathComponent+" — JSONScope";self.titleLabel.stringValue=url.lastPathComponent;self.status.stringValue="已保存 · "+url.path;self.finishedWork();completion(true)
             case .failure(let error):self.finishedWork();self.showError(error);completion(false)
@@ -210,7 +212,8 @@ extension ViewerController {
     @objc func paste(_ sender:Any?){onPaste?()}
     @objc func undo(_ sender:Any?){undoDocument(sender)}
     @objc func redo(_ sender:Any?){redoDocument(sender)}
-    var preferredPathFormat:Int {UserDefaults.standard.object(forKey:"pathFormat")==nil ? 2:UserDefaults.standard.integer(forKey:"pathFormat")}
+    var preferredPathFormat:Int {let value=UserDefaults.standard.object(forKey:"pathFormat") as? Int ?? 2;return (0...4).contains(value) ? value:2}
+    var pathCopyTitle:String {"复制路径 · "+["JSONPath","JSON Pointer","完整路径","JavaScript","Python"][preferredPathFormat]}
     func addPathItems(to menu:NSMenu){
         let nested=currentNode?.document.origin != nil
         for (title,tag) in [(nested ? "JSONPath（当前字符串内）":"JSONPath",0),(nested ? "JSON Pointer（当前字符串内）":"JSON Pointer",1),("完整路径（标明字符串解析层）",2),("JavaScript 取值表达式",3),("Python 取值表达式",4)] {
@@ -218,13 +221,18 @@ extension ViewerController {
         }
     }
     @objc func copyPath(){copyPathValue(format:preferredPathFormat)}
-    @objc func copyPathFormat(_ sender:NSMenuItem){UserDefaults.standard.set(sender.tag,forKey:"pathFormat");copyPathValue(format:sender.tag);refreshPathMenu()}
+    @objc func copyPathFormat(_ sender:NSMenuItem){guard (0...4).contains(sender.tag) else{return};UserDefaults.standard.set(sender.tag,forKey:"pathFormat");copyPathValue(format:sender.tag);refreshPathMenu()}
     func copyPathValue(format tag:Int){guard let n=currentNode,n.groupStart==nil else{return};let paths=NodePaths(n),values=[paths.jsonPath,paths.pointer,paths.logical,paths.javascript,paths.python];guard values.indices.contains(tag) else{return};copy(values[tag]);if tag==4{status.stringValue="已复制 Python 表达式 · data 为根变量 · 需 import json"}else if tag==3{status.stringValue="已复制 JavaScript 表达式 · data 为根变量"}else if tag==1,paths.pointer.isEmpty{status.stringValue="已复制根节点 JSON Pointer（空字符串）"}}
-    func refreshPathMenu(){guard let menu=pathButton.menu else{return};menu.autoenablesItems=false;menu.removeAllItems();menu.addItem(withTitle:"",action:nil,keyEquivalent:"");addPathItems(to:menu)}
+    func refreshPathMenu(){
+        guard let menu=pathButton.menu else{return};menu.autoenablesItems=false;menu.removeAllItems();menu.addItem(withTitle:"",action:nil,keyEquivalent:"");addPathItems(to:menu)
+        pathCopyButton?.title=pathCopyTitle;pathCopyButton?.setAccessibilityLabel(pathCopyTitle)
+        let detail=menu.items.first{$0.action == #selector(copyPathFormat(_:)) && $0.tag==preferredPathFormat}?.title ?? "完整路径"
+        pathCopyButton?.toolTip="复制\(detail) ⌥⌘C";pathButton.toolTip="当前：\(detail)；切换复制格式"
+    }
     func menuNeedsUpdate(_ menu:NSMenu){
         if outline.clickedRow>=0{outline.selectRowIndexes(IndexSet(integer:outline.clickedRow),byExtendingSelection:false)}
         menu.autoenablesItems=false;menu.removeAllItems()
         for (title,action) in [("编辑原始值",#selector(editNode)),("展开此分支",#selector(expandBranch)),("复制字段名",#selector(copyKey)),("复制值（解码后）",#selector(copyValue)),("复制原始 JSON",#selector(copyRaw)),("复制解析后的 JSON",#selector(copyParsed)),("导出当前节点…",#selector(exportNode))]{let item=NSMenuItem(title:title,action:action,keyEquivalent:"");item.target=self;item.isEnabled=currentNode != nil && (action == #selector(expandBranch) || currentNode?.groupStart==nil);menu.addItem(item)}
-        let sub=NSMenu();sub.autoenablesItems=false;addPathItems(to:sub);let parent=NSMenuItem(title:"复制路径",action:nil,keyEquivalent:"");parent.submenu=sub;menu.addItem(parent)
+        let path=NSMenuItem(title:pathCopyTitle,action:#selector(copyPath),keyEquivalent:"");path.target=self;path.isEnabled=currentNode != nil && currentNode?.groupStart==nil;menu.addItem(path)
     }
 }

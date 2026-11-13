@@ -25,6 +25,7 @@ struct PreparedTree {
 extension JSONNode {
     var compactType:String {
         if groupStart != nil{return "\(groupCount) 项"}
+        if index==0,document.format == .jsonLines{return "JSONL · \(token.count) 条记录"}
         if let embedded{return "String → JSON · \(embedded.token(0).count)"}
         switch Int(token.kind){case J_OBJECT:return "Object{\(token.count)}";case J_ARRAY:return "Array[\(token.count)]";case J_STRING:return "String";case J_NUMBER:return "Number";case J_BOOL:return "Bool";default:return "null"}
     }

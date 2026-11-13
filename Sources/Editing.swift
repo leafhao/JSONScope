@@ -101,7 +101,8 @@ func editedDocument(root:JSONDocument,target:JSONDocument,index:Int,replacement:
     }
     guard doc === root else{throw JSONFailure.invalid("原文档已关闭",0)}
     let t=doc.token(i),patch=BytePatch(start:Int(t.start),before:doc.data.subdata(in:Int(t.start)..<Int(t.end)),after:value)
-    let result=try JSONDocument(data:patch.applying(to:root.data),name:root.name)
+    let result=try JSONDocument(data:patch.applying(to:root.data),name:root.name,format:root.format,originalLines:root.originalLines,originalArray:root.originalArray)
+    if result.format == .jsonLines,result.token(0).kind != J_ARRAY{throw JSONFailure.invalid("JSONL 根节点需保留为记录数组，每个元素对应一行",0)}
     result.prepareLargeEmbedded();return EditResult(document:result,patch:patch)
 }
 

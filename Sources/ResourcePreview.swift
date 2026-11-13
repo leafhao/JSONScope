@@ -21,7 +21,7 @@ extension ViewerController {
             case .success(let resource):
                 self.remoteJSON=resource.json;self.openResourceJSONButton.isHidden=resource.json==nil
                 self.remoteName=url.lastPathComponent.isEmpty ? "链接中的 JSON":url.lastPathComponent
-                if !self.remoteName.lowercased().hasSuffix(".json"){self.remoteName=(self.remoteName as NSString).deletingPathExtension+".json"}
+                if !["json","jsonl","ndjson"].contains((self.remoteName as NSString).pathExtension.lowercased()){self.remoteName=(self.remoteName as NSString).deletingPathExtension+".json"}
                 self.previewText=resource.text;self.previewMode=resource.mode
                 self.rawText.canBeginEdit=false
                 let kind=resource.json != nil ? "JSON":resource.mode.rawValue

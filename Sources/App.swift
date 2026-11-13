@@ -13,7 +13,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuItemValidation {
         c.onOpenFiles={[weak self] urls in self?.openFiles(urls)}
         c.onPaste={[weak self] in self?.pasteJSON(nil)}
         c.onRepair={[weak self,weak c] text in if let c{self?.showJSONInput(initial:text,owner:c)}}
-        c.onOpenData={[weak self] data,name in guard let self else{return};let target=self.target();target.load(data:data,name:name);target.showWindow(nil)}
+        c.onOpenData={[weak self,weak c] data,name in guard let self else{return};let target=self.target();target.externalImageReferences=c?.imageReferences() ?? [:];target.load(data:data,name:name);target.showWindow(nil)}
         controllers.append(c)
         NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:c.window,queue:.main){[weak self,weak c] _ in self?.controllers.removeAll{$0 === c}}
     }
@@ -43,7 +43,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuItemValidation {
         owner.inputSheet=sheet
         sheet.submit={[weak owner] text,_,done in
             DispatchQueue.global(qos:.userInitiated).async {
-                let result=Result{try JSONDocument(data:Data(text.utf8),name:"粘贴的 JSON")}
+                let result=Result{try JSONDocument.open(data:Data(text.utf8),name:"粘贴的 JSON")}
                 DispatchQueue.main.async {
                     switch result {
                     case .failure(let error):done(error)
@@ -62,6 +62,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuItemValidation {
     @objc func undoAction(_ sender:Any?){if let text=focusedEditor{text.undoManager?.undo()}else{active?.undoDocument(sender)}}
     @objc func redoAction(_ sender:Any?){if let text=focusedEditor{text.undoManager?.redo()}else{active?.redoDocument(sender)}}
     func validateMenuItem(_ item:NSMenuItem)->Bool {
+        if item.action == #selector(copyPath){item.title=active?.pathCopyTitle ?? "复制路径";return active?.currentNode != nil && active?.currentNode?.groupStart==nil}
         if item.action == #selector(undoAction){return focusedEditor.map{$0.undoManager?.canUndo ?? false} ?? (!(active?.undoEdits.isEmpty ?? true) && !(active?.isWorking ?? true))}
         if item.action == #selector(redoAction){return focusedEditor.map{$0.undoManager?.canRedo ?? false} ?? (!(active?.redoEdits.isEmpty ?? true) && !(active?.isWorking ?? true))}
         if item.action == #selector(save) || item.action == #selector(saveAs){return active?.jsonDocument != nil}
