@@ -12,7 +12,9 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
     var isWorking=false,allowClose=false,isLoading=false,suppressSelection=false,programmaticExpansion=false,programmaticText=false
     var pendingSaves:[()->Void]=[]
     var expandedIDs=Set<NodeIdentity>(),manuallyCollapsed=Set<NodeIdentity>()
-    var autoExpansion=true,preparingOverview=false,overviewComplete=false
+    var autoExpansion=true,overviewComplete=false
+    var preparingOverviewGeneration:Int?
+    var visibleExpansionTask:DispatchWorkItem?
     var projection:SearchProjection?,searchSnapshot:(Set<NodeIdentity>,NSPoint,NodeIdentity?)?
     var searchBranch:[NodeStep]?,searchQuery=""
     var history:[NodeIdentity]=[],historyIndex = -1,navigatingHistory=false

@@ -1,6 +1,6 @@
 {
   "name": "jsonscope",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Local native macOS JSON reader with nested JSON string and rich content previews",
   "scripts": {
     "build": "bash build.sh",

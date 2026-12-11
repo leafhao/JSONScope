@@ -11,22 +11,42 @@ extension ViewerController {
     func outlineView(_ view:NSOutlineView,viewFor tableColumn:NSTableColumn?,item:Any)->NSView?{
         guard let n=item as? JSONNode else{return nil};let id=NSUserInterfaceItemIdentifier("node")
         let row=(view.makeView(withIdentifier:id,owner:self) as? TreeRow) ?? TreeRow(frame:.zero);row.identifier=id
-        let draft=drafts[n.identity];row.configure(n,expanded:view.isItemExpanded(n),query:searchQuery,draftError:draft?.error != nil,hasDraft:draft != nil);return row
+        configureTreeRow(row,for:n)
+        return row
+    }
+    private func configureTreeRow(_ row:TreeRow,for node:JSONNode){
+        let draft=drafts[node.identity]
+        row.configure(node,expanded:outline.isItemExpanded(node),query:searchQuery,draftError:draft?.error != nil,hasDraft:draft != nil)
+    }
+    private func refreshTreeRow(_ node:JSONNode){
+        let row=outline.row(forItem:node)
+        guard row>=0,let cell=outline.view(atColumn:0,row:row,makeIfNecessary:false) as? TreeRow else{return}
+        configureTreeRow(cell,for:node)
     }
     func outlineViewSelectionDidChange(_ notification:Notification){
         guard !suppressSelection,outline.selectedRow>=0,let next=outline.item(atRow:outline.selectedRow) as? JSONNode else{return}
+        guard next !== currentNode else{return}
         let old=currentNode?.identity;saveCurrentScroll();currentNode=next;showNode(next);updateDocumentState();addHistory(next.identity)
         if let old,old != next.identity,let draft=drafts[old],!isWorking{applyDrafts([draft],jumpOnError:false){_ in}}
     }
     func outlineViewItemDidExpand(_ notification:Notification){
         guard let n=notification.userInfo?["NSObject"] as? JSONNode else{return}
         expandedIDs.insert(n.identity)
-        if !programmaticExpansion{manuallyCollapsed.remove(n.identity);outline.reloadItem(n);scheduleVisibleExpansion()}
+        if !programmaticExpansion{
+            manuallyCollapsed.remove(n.identity)
+            refreshTreeRow(n)
+            scheduleVisibleExpansion()
+        }
     }
     func outlineViewItemDidCollapse(_ notification:Notification){
         guard let n=notification.userInfo?["NSObject"] as? JSONNode else{return}
         expandedIDs.remove(n.identity)
-        if !programmaticExpansion{manuallyCollapsed.insert(n.identity);outline.reloadItem(n)}
+        if !programmaticExpansion{
+            manuallyCollapsed.insert(n.identity)
+            visibleExpansionTask?.cancel()
+            overviewGeneration += 1
+            refreshTreeRow(n)
+        }
     }
     func canonicalNode(_ identity:NodeIdentity,nearest:Bool=false,reveal:Bool=false)->JSONNode?{
         guard var n=root else{return nil}
@@ -95,37 +115,95 @@ extension ViewerController {
     @objc func collapseTree(){
         guard let root else{return}
         if outline.numberOfRows>1 && expandedIDs.contains(where:{$0 != root.identity}) {
-            autoExpansion=false;overviewGeneration += 1;programmaticExpansion=true;outline.collapseItem(nil,collapseChildren:true);outline.expandItem(root);expandedIDs=[root.identity];programmaticExpansion=false;expandButton.setAccessibilityLabel("展开全部");outline.reloadData();outline.expandItem(root)
-            if let n=currentNode,outline.row(forItem:n)<0{selectNode(root,addHistory:true,reveal:false)}
+            autoExpansion=false;visibleExpansionTask?.cancel();overviewGeneration += 1
+            programmaticExpansion=true;suppressSelection=true
+            outline.collapseItem(nil,collapseChildren:true)
+            outline.expandItem(root)
+            let selectedRow=currentNode.map{outline.row(forItem:$0)} ?? -1
+            if selectedRow>=0 {
+                outline.selectRowIndexes(IndexSet(integer:selectedRow),byExtendingSelection:false)
+            }
+            expandedIDs=[root.identity];programmaticExpansion=false;suppressSelection=false
+            expandButton.setAccessibilityLabel("展开全部")
+            let visible=outline.rows(in:treeScroll.contentView.bounds)
+            if visible.location != NSNotFound {
+                for row in visible.location..<min(NSMaxRange(visible),outline.numberOfRows) {
+                    if let node=outline.item(atRow:row) as? JSONNode{refreshTreeRow(node)}
+                }
+            }
+            if selectedRow<0{selectNode(root,addHistory:true,reveal:false)}
         }else{autoExpansion=true;manuallyCollapsed=[];prepareAndExpand(root,budget:8_000);expandButton.setAccessibilityLabel("收起全部")}
     }
     @objc func expandBranch(){if let n=currentNode{autoExpansion=true;manuallyCollapsed.remove(n.identity);prepareAndExpand(n,budget:8_000)}}
     func scheduleVisibleExpansion(){
-        guard autoExpansion,projection==nil,!isWorking,!isLoading,!preparingOverview,!programmaticExpansion,!suppressSelection,!split.isHidden,!outline.isHidden,let root else{return}
+        guard autoExpansion,projection==nil,!isWorking,!isLoading,!programmaticExpansion,!suppressSelection,!split.isHidden,!treeHidden,root != nil else{return}
+        visibleExpansionTask?.cancel()
+        let generation=overviewGeneration
+        let task=DispatchWorkItem{[weak self] in
+            guard let self,self.overviewGeneration==generation else{return}
+            self.expandVisibleBranches()
+        }
+        visibleExpansionTask=task
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.08,execute:task)
+    }
+    private func expandVisibleBranches(){
+        guard autoExpansion,projection==nil,!isWorking,!isLoading,preparingOverviewGeneration != overviewGeneration,!programmaticExpansion,!suppressSelection,!split.isHidden,!treeHidden else{return}
         let range=outline.rows(in:treeScroll.contentView.bounds)
         guard range.location != NSNotFound,range.length>0 else{return}
         let end=min(outline.numberOfRows,NSMaxRange(range)+12)
         var candidates:[JSONNode]=[]
         for row in range.location..<end {
             guard let n=outline.item(atRow:row) as? JSONNode,!outline.isItemExpanded(n),!manuallyCollapsed.contains(n.identity) else{continue}
-            if n.expandable{candidates.append(n);if candidates.count>=24{break}}
+            if n.expandable{candidates.append(n);if candidates.count>=6{break}}
         }
-        if !candidates.isEmpty{prepareAndExpandNodes(candidates,budget:1_000)}
-        _=root
+        if !candidates.isEmpty{prepareAndExpandNodes(candidates,budget:384,automatic:true)}
     }
     func prepareAndExpand(_ node:JSONNode,budget:Int){prepareAndExpandNodes([node],budget:budget)}
-    func prepareAndExpandNodes(_ nodes:[JSONNode],budget:Int){
-        guard !preparingOverview,let root else{return};preparingOverview=true;let generation=overviewGeneration
+    func prepareAndExpandNodes(_ nodes:[JSONNode],budget:Int,automatic:Bool=false){
+        guard !nodes.isEmpty,let root else{return}
+        overviewGeneration += 1
+        let generation=overviewGeneration
+        preparingOverviewGeneration=generation
+        let scrollOrigin=treeScroll.contentView.bounds.origin
         DispatchQueue.global(qos:.userInitiated).async{[weak self] in
             var expansions=Set<NodeIdentity>()
             for node in nodes{expansions.formUnion(PreparedTree(node,budget:max(64,budget/nodes.count)).expansions)}
-            DispatchQueue.main.async{guard let self else{return};self.preparingOverview=false
-                guard self.root === root,self.overviewGeneration==generation,self.autoExpansion else{return}
-                let point=self.treeScroll.contentView.bounds.origin
-                self.expandedIDs.formUnion(expansions.filter{!self.manuallyCollapsed.contains($0)})
-                self.reloadTree(preservingSelection:self.currentNode?.identity,scroll:point)
+            DispatchQueue.main.async{
+                guard let self,self.root === root,self.overviewGeneration==generation else{return}
+                self.preparingOverviewGeneration=nil
+                guard self.autoExpansion else{return}
+                if automatic {
+                    guard self.projection==nil,!self.isWorking,!self.treeHidden else{return}
+                    if self.treeScroll.contentView.bounds.origin != scrollOrigin {
+                        self.scheduleVisibleExpansion()
+                        return
+                    }
+                }
+                self.applyPreparedExpansions(expansions,to:nodes)
             }
         }
+    }
+    private func applyPreparedExpansions(_ expansions:Set<NodeIdentity>,to nodes:[JSONNode]){
+        // A scroll-triggered batch only changes the prepared branches that are still in the outline.
+        programmaticExpansion=true;suppressSelection=true
+        var changed:[JSONNode]=[]
+        outline.beginUpdates()
+        defer{
+            outline.endUpdates()
+            for node in changed{refreshTreeRow(node)}
+            programmaticExpansion=false;suppressSelection=false
+        }
+        func expand(_ node:JSONNode){
+            let identity=node.identity
+            guard expansions.contains(identity),!manuallyCollapsed.contains(identity) else{return}
+            if !outline.isItemExpanded(node){
+                outline.expandItem(node)
+                expandedIDs.insert(identity)
+                changed.append(node)
+            }
+            for child in childrenForView(node){expand(child)}
+        }
+        for node in nodes where outline.row(forItem:node)>=0{expand(node)}
     }
     func showSearchTools(_ show:Bool){searchTools.isHidden = !show;searchToolsHeight?.constant=show ? 24:0}
     @objc func focusSearch(){if treeHidden{toggleTree()};window?.makeFirstResponder(search)}
