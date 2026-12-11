@@ -12,6 +12,13 @@ check(el.querySelector('h1')?.textContent==='标题','Markdown headings');check(
 el=render('html','<p>题目 <selection>学生答案</selection> $\\sqrt{2}$</p><script>window.bad=1</script><img src="javascript:alert(1)" onerror="window.bad=2"><iframe src="https://example.com"></iframe>');
 check(el.querySelector('selection'),'educational selection tag');check(el.querySelector('.katex'),'HTML TeX');check(!el.querySelector('script,iframe'),'active tags removed');check(!el.innerHTML.includes('onerror')&&!el.innerHTML.includes('javascript:'),'unsafe attributes removed');check(!w.bad,'injected code did not run');
 el=render('html','第1行\n<selection>答案</selection>\n$$x+\ny=2$$');check(el.querySelectorAll('br').length===2&&el.querySelector('.katex-display'),'HTML line breaks preserve multiline math');
+el=render('html','答案是 <img encode="encode" data-latex="3.9" />。');
+check(el.querySelector('.katex annotation')?.textContent==='3.9'&&!el.querySelector('img'),'source-free formula image renders the data-latex value inline');
+el=render('html','<img src=" " data-latex="\\(\\dfrac{1}{\n2}\\)"><img src="https://example.com/figure.png" data-latex="x"><img src="data:image/png;base64,AA==" data-latex="y">');
+check(el.querySelectorAll('.katex').length===1&&el.querySelector('.katex .mfrac'),'blank source accepts multiline TeX and optional delimiters');
+check(el.querySelectorAll('img').length===2&&!!el.querySelector('img[src="https://example.com/figure.png"]')&&!!el.querySelector('img[src^="data:image/png;"]'),'linked and embedded images take priority over data-latex');
+el=render('html','<img data-latex="\\invalidcommand{&lt;b&gt;x&lt;/b&gt;}"><p>后续内容</p>');
+check(el.querySelector('code')?.textContent==='\\invalidcommand{<b>x</b>}'&&!el.querySelector('b')&&el.querySelector('p')?.textContent==='后续内容','invalid TeX falls back to literal text without breaking surrounding HTML');
 let stats={html:0,markdown:0,mathNodes:0};
 const sample=process.argv[2];
 if(sample){

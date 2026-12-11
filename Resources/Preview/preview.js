@@ -1,6 +1,27 @@
 const content=document.getElementById('content');
 let renderVersion=0;
 function textElement(tag,text){const el=document.createElement(tag);el.textContent=text;return el;}
+function renderFormulaImage(img,latex){
+  const delimiters=[['$$','$$'],['\\[','\\]'],['\\(','\\)'],['$','$']];
+  const pair=delimiters.find(([left,right])=>latex.length>left.length+right.length && latex.startsWith(left) && latex.endsWith(right));
+  if(pair)latex=latex.slice(pair[0].length,-pair[1].length).trim();
+  const formula=document.createElement('span');
+  try{katex.render(latex,formula,{throwOnError:true,trust:false,strict:'ignore',maxExpand:500,maxSize:15});img.replaceWith(formula);}
+  catch{img.replaceWith(textElement('code',latex));}
+}
+function preserveLineBreaks(holder){
+  const walker=document.createTreeWalker(holder,NodeFilter.SHOW_TEXT);
+  const nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);
+  for(const node of nodes){
+    if(node.parentElement.closest('pre,code,.katex') || !node.data.includes('\n'))continue;
+    const fragment=document.createDocumentFragment();
+    node.data.split(/\r?\n/).forEach((line,index)=>{
+      if(index)fragment.append(document.createElement('br'));
+      fragment.append(document.createTextNode(line));
+    });
+    node.replaceWith(fragment);
+  }
+}
 function renderBareMath(holder){
   // Some educational logs carry TeX without dollar delimiters, interleaved with Chinese.
   const walker=document.createTreeWalker(holder,NodeFilter.SHOW_TEXT);
@@ -37,16 +58,25 @@ function renderPayload(payload){
     let source=payload.text;
     source=source.replace(/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?!\s)[^$\n]+?\$/g,m=>{math.push(m);return `JSONSCOPEMATHTOKEN${math.length-1}END`;});
     let html=payload.mode==='markdown'?marked.parse(source,{gfm:true,breaks:true}):source;
-    // Inline HTML fragments in logs often use literal newlines rather than <br>.
-    if(payload.mode==='html'&&!/<(?:p|div|table|ul|ol|li|pre|br|h[1-6])\b/i.test(source))html=html.replace(/\r?\n/g,'<br>');
     html=html.replace(/JSONSCOPEMATHTOKEN(\d+)END/g,(_,i)=>math[Number(i)]);
     const holder=document.createElement('div');
     holder.innerHTML=DOMPurify.sanitize(html,{ADD_TAGS:['selection'],FORBID_TAGS:['script','iframe','object','embed','form','input','button','link','meta','style','video','audio'],FORBID_ATTR:['srcset']});
     // Only explicit web/data image URLs can be loaded from arbitrary document markup.
-    holder.querySelectorAll('img').forEach(img=>{const s=img.getAttribute('src')||'';if(!/^(https?:\/\/|data:image\/)/i.test(s))img.removeAttribute('src');img.referrerPolicy='no-referrer';img.loading='lazy';img.addEventListener('error',()=>{img.alt='图片加载失败';});});
+    holder.querySelectorAll('img').forEach(img=>{
+      const src=(img.getAttribute('src')||'').trim();
+      if(!/^(https?:\/\/|data:image\/)/i.test(src)){
+        img.removeAttribute('src');
+        const latex=img.getAttribute('data-latex')?.trim();
+        if(latex){renderFormulaImage(img,latex);return;}
+      }
+      img.referrerPolicy='no-referrer';img.loading='lazy';
+      img.addEventListener('error',()=>{img.alt='图片加载失败';});
+    });
     content.append(holder);
     renderMathInElement(holder,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\[',right:'\\]',display:true},{left:'\\(',right:'\\)',display:false},{left:'$',right:'$',display:false}],throwOnError:false,trust:false,strict:'ignore',maxExpand:500,maxSize:15});
     renderBareMath(holder);
+    // Preserve newlines in inline fragments without changing attributes such as data-latex.
+    if(payload.mode==='html'&&source.includes('\n')&&!/<(?:p|div|table|ul|ol|li|pre|br|h[1-6])\b/i.test(source))preserveLineBreaks(holder);
     return;
   }
   content.append(textElement('pre',payload.text));
