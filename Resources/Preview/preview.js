@@ -2,6 +2,16 @@ const content=document.getElementById('content');
 let renderVersion=0;
 function textElement(tag,text){const el=document.createElement(tag);el.textContent=text;return el;}
 function renderFormulaImage(img,latex){
+  // Encoded placeholders may also contain plain TeX, such as a literal escaped percent sign.
+  if(img.getAttribute('encode')==='encode' && /%[0-9a-f]{2}/i.test(latex) && !latex.includes('\\%')){
+    try {
+      latex=decodeURIComponent(latex).trim();
+    } catch(error) {
+      if(!(error instanceof URIError))throw error;
+      img.replaceWith(textElement('code',latex));
+      return;
+    }
+  }
   const delimiters=[['$$','$$'],['\\[','\\]'],['\\(','\\)'],['$','$']];
   const pair=delimiters.find(([left,right])=>latex.length>left.length+right.length && latex.startsWith(left) && latex.endsWith(right));
   if(pair)latex=latex.slice(pair[0].length,-pair[1].length).trim();
@@ -60,7 +70,12 @@ function renderPayload(payload){
     let html=payload.mode==='markdown'?marked.parse(source,{gfm:true,breaks:true}):source;
     html=html.replace(/JSONSCOPEMATHTOKEN(\d+)END/g,(_,i)=>math[Number(i)]);
     const holder=document.createElement('div');
-    holder.innerHTML=DOMPurify.sanitize(html,{ADD_TAGS:['selection'],FORBID_TAGS:['script','iframe','object','embed','form','input','button','link','meta','style','video','audio'],FORBID_ATTR:['srcset']});
+    holder.innerHTML=DOMPurify.sanitize(html,{
+      ADD_TAGS:['selection'],
+      ADD_ATTR:(attribute,tag)=>attribute==='encode' && tag==='img',
+      FORBID_TAGS:['script','iframe','object','embed','form','input','button','link','meta','style','video','audio'],
+      FORBID_ATTR:['srcset']
+    });
     // Only explicit web/data image URLs can be loaded from arbitrary document markup.
     holder.querySelectorAll('img').forEach(img=>{
       const src=(img.getAttribute('src')||'').trim();

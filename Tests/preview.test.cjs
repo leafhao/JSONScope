@@ -14,6 +14,12 @@ check(el.querySelector('selection'),'educational selection tag');check(el.queryS
 el=render('html','第1行\n<selection>答案</selection>\n$$x+\ny=2$$');check(el.querySelectorAll('br').length===2&&el.querySelector('.katex-display'),'HTML line breaks preserve multiline math');
 el=render('html','答案是 <img encode="encode" data-latex="3.9" />。');
 check(el.querySelector('.katex annotation')?.textContent==='3.9'&&!el.querySelector('img'),'source-free formula image renders the data-latex value inline');
+el=render('html','<img encode="encode" data-latex="39%20%5Cdiv%2010%20%5Ctimes%20100%5C%25%20%20" /></br></br>=</br></br>=');
+check(el.querySelector('.katex annotation')?.textContent===String.raw`39 \div 10 \times 100\%`,'encoded data-latex is decoded once before KaTeX parses percent signs');
+check(el.querySelector('.katex-html')?.textContent.includes('39÷10×100%')&&el.querySelectorAll('br').length===4&&el.firstElementChild.lastChild.textContent==='=','encoded stem displays the complete formula and leaves the answer lines');
+el=render('html',String.raw`<img data-latex="100\%25"><img encode="encode" data-latex="39%20%ZZ">`);
+check(el.querySelector('.katex annotation')?.textContent===String.raw`100\%25`,'unmarked plain LaTeX keeps literal percent signs');
+check(el.querySelector('code')?.textContent==='39%20%ZZ','malformed encoding falls back to intact source text');
 el=render('html','<img src=" " data-latex="\\(\\dfrac{1}{\n2}\\)"><img src="https://example.com/figure.png" data-latex="x"><img src="data:image/png;base64,AA==" data-latex="y">');
 check(el.querySelectorAll('.katex').length===1&&el.querySelector('.katex .mfrac'),'blank source accepts multiline TeX and optional delimiters');
 check(el.querySelectorAll('img').length===2&&!!el.querySelector('img[src="https://example.com/figure.png"]')&&!!el.querySelector('img[src^="data:image/png;"]'),'linked and embedded images take priority over data-latex');
