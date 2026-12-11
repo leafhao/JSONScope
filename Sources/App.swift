@@ -101,7 +101,11 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuItemValidation {
     @objc func export(_ sender:Any?){active?.exportNode()}
     @objc func copyValue(_ sender:Any?){active?.copyValue()}
     @objc func copyPath(_ sender:Any?){active?.copyPath()}
-    @objc func showAbout(_ sender:Any?){NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"JSONScope",.applicationVersion:"0.3.0",.credits:NSAttributedString(string:"本地 JSON 阅读器\n原树展开 JSON 字符串 · 图片 / HTML / Markdown / 公式预览\n支持编辑、撤销和保存；关闭窗口即释放文档。")])}
+    @objc func showAbout(_ sender:Any?){
+        NSApp.orderFrontStandardAboutPanel(options:[
+            .credits:NSAttributedString(string:"本地 JSON 阅读器\n原树展开 JSON 字符串 · 图片 / HTML / Markdown / 公式预览\n支持编辑、撤销和保存；关闭窗口即释放文档。")
+        ])
+    }
     func installMenus(){
         let main=NSMenu();NSApp.mainMenu=main
         func submenu(_ title:String)->NSMenu{let item=NSMenuItem();main.addItem(item);let sub=NSMenu(title:title);item.submenu=sub;return sub}
