@@ -2,7 +2,12 @@ import AppKit
 
 extension ViewerController {
     func childrenForView(_ node:JSONNode)->[JSONNode]{
-        let children=node.children();guard let projection else{return children};return children.filter{projection.allows($0)}
+        guard let projection else{return node.children()}
+        let id=ObjectIdentifier(node)
+        if let cached=filteredChildren[id]{return cached}
+        let visible=node.children().filter{projection.allows($0)}
+        filteredChildren[id]=visible
+        return visible
     }
     func outlineView(_ view:NSOutlineView,numberOfChildrenOfItem item:Any?)->Int{if let n=item as? JSONNode{return childrenForView(n).count};return root==nil ? 0:1}
     func outlineView(_ view:NSOutlineView,child index:Int,ofItem item:Any?)->Any{if let n=item as? JSONNode{return childrenForView(n)[index]};return root!}
@@ -76,6 +81,7 @@ extension ViewerController {
     func reloadTree(preservingSelection identity:NodeIdentity?,scroll:NSPoint?=nil){
         guard let root else{return};suppressSelection=true;programmaticExpansion=true
         outline.reloadData()
+        outline.beginUpdates()
         func expand(_ node:JSONNode){
             let force=projection?.ancestors.contains(node.address)==true
             guard (expandedIDs.contains(node.identity) || force),(!manuallyCollapsed.contains(node.identity) || projection != nil),node.expandable else{return}
@@ -83,6 +89,7 @@ extension ViewerController {
             for child in childrenForView(node){expand(child)}
         }
         if projection==nil,autoExpansion,manuallyCollapsed.isEmpty,overviewComplete {outline.expandItem(root,expandChildren:true)}else{expand(root)}
+        outline.endUpdates()
         if let identity,let n=canonicalNode(identity,nearest:true),outline.row(forItem:n)>=0{outline.selectRowIndexes(IndexSet(integer:outline.row(forItem:n)),byExtendingSelection:false);currentNode=n}
         let visible=outline.rows(in:treeScroll.contentView.bounds)
         if visible.location != NSNotFound,visible.length>0 {outline.reloadData(forRowIndexes:IndexSet(integersIn:visible.location..<min(NSMaxRange(visible),outline.numberOfRows)),columnIndexes:IndexSet(integer:0))}
@@ -136,7 +143,7 @@ extension ViewerController {
     }
     @objc func expandBranch(){if let n=currentNode{autoExpansion=true;manuallyCollapsed.remove(n.identity);prepareAndExpand(n,budget:8_000)}}
     func scheduleVisibleExpansion(){
-        guard autoExpansion,projection==nil,!isWorking,!isLoading,!programmaticExpansion,!suppressSelection,!split.isHidden,!treeHidden,root != nil else{return}
+        guard autoExpansion,searchQuery.isEmpty,projection==nil,!isWorking,!isLoading,!programmaticExpansion,!suppressSelection,!split.isHidden,!treeHidden,root != nil else{return}
         visibleExpansionTask?.cancel()
         let generation=overviewGeneration
         let task=DispatchWorkItem{[weak self] in
@@ -147,7 +154,7 @@ extension ViewerController {
         DispatchQueue.main.asyncAfter(deadline:.now()+0.08,execute:task)
     }
     private func expandVisibleBranches(){
-        guard autoExpansion,projection==nil,!isWorking,!isLoading,preparingOverviewGeneration != overviewGeneration,!programmaticExpansion,!suppressSelection,!split.isHidden,!treeHidden else{return}
+        guard autoExpansion,searchQuery.isEmpty,projection==nil,!isWorking,!isLoading,preparingOverviewGeneration != overviewGeneration,!programmaticExpansion,!suppressSelection,!split.isHidden,!treeHidden else{return}
         let range=outline.rows(in:treeScroll.contentView.bounds)
         guard range.location != NSNotFound,range.length>0 else{return}
         let end=min(outline.numberOfRows,NSMaxRange(range)+12)
@@ -219,6 +226,7 @@ extension ViewerController {
             if let saved=searchSnapshot{expandedIDs=saved.0;reloadTree(preservingSelection:saved.2,scroll:saved.1);if let n=currentNode{showNode(n)}}else{reloadTree(preservingSelection:currentNode?.identity)}
             searchSnapshot=nil;searchBranch=nil;searchScope.selectItem(at:0);status.stringValue="选中即预览 · 原始值双击编辑";return
         }
+        visibleExpansionTask?.cancel();overviewGeneration += 1
         if searchSnapshot==nil{searchSnapshot=(expandedIDs,treeScroll.contentView.bounds.origin,currentNode?.identity)}
         showSearchTools(true);searchCount.stringValue="正在查找…";let branch=searchBranch
         let work=DispatchWorkItem{[weak self] in
@@ -253,7 +261,7 @@ extension ViewerController {
             DispatchQueue.main.async{guard let self,self.searchGeneration==generation,self.jsonDocument === document else{return}
                 self.projection=result;self.reloadTree(preservingSelection:self.currentNode?.identity,scroll:.zero)
                 if self.currentNode.map({self.outline.row(forItem:$0)<0}) ?? true {
-                    let first=(0..<self.outline.numberOfRows).compactMap{self.outline.item(atRow:$0) as? JSONNode}.first{result.matches.contains($0.address)} ?? self.root
+                    let first=(0..<self.outline.numberOfRows).lazy.compactMap{self.outline.item(atRow:$0) as? JSONNode}.first{result.matches.contains($0.address)}
                     if let first{self.navigate(first.identity,history:false)}
                 }
                 self.searchCount.stringValue="\(result.matches.count) 个匹配\(result.matches.count>=200 ? "（前 200 项）":"")";self.status.stringValue="查找保留祖先路径 · 包含嵌套 JSON · 超长单值搜索前 8 MB"
@@ -273,10 +281,10 @@ extension ViewerController {
         }
         let visible=items.count>7 ? [items[0],("…",[],false)]+Array(items.suffix(5)):items
         for (title,address,boundary) in visible {
-            let b=NSButton(title:title.isEmpty ? "\"\"":title,target:self,action:title=="…" ? #selector(allBreadcrumbs(_:)):#selector(breadcrumbClicked(_:)));b.bezelStyle = .inline;b.font = boundary ? .systemFont(ofSize:10,weight:.medium):.monospacedSystemFont(ofSize:11,weight:.regular);b.contentTintColor=boundary ? .controlAccentColor:.secondaryLabelColor;b.lineBreakMode = .byTruncatingMiddle;b.toolTip=title=="…" ? NodePaths(n).logical:title;b.tag=breadcrumbAddresses.count;breadcrumbAddresses.append(address);b.widthAnchor.constraint(lessThanOrEqualToConstant:135).isActive=true;b.setContentCompressionResistancePriority(.defaultLow,for:.horizontal);crumbs.addArrangedSubview(b)
+            let b=NSButton(title:title.isEmpty ? "\"\"":title,target:self,action:title=="…" ? #selector(allBreadcrumbs(_:)):#selector(breadcrumbClicked(_:)));b.bezelStyle = .inline;b.font = boundary ? .systemFont(ofSize:10,weight:.medium):.monospacedSystemFont(ofSize:11,weight:.regular);b.contentTintColor=boundary ? .controlAccentColor:.secondaryLabelColor;b.lineBreakMode = .byTruncatingMiddle;b.toolTip=title=="…" ? n.logicalPath:title;b.tag=breadcrumbAddresses.count;breadcrumbAddresses.append(address);b.widthAnchor.constraint(lessThanOrEqualToConstant:135).isActive=true;b.setContentCompressionResistancePriority(.defaultLow,for:.horizontal);crumbs.addArrangedSubview(b)
             if title != visible.last?.0{let sep=NSTextField(labelWithString:"›");sep.textColor = .tertiaryLabelColor;sep.font = .systemFont(ofSize:11);crumbs.addArrangedSubview(sep)}
         }
-        crumbs.toolTip=NodePaths(n).logical;refreshHistoryButtons()
+        crumbs.toolTip=n.logicalPath;refreshHistoryButtons()
     }
     @objc func breadcrumbClicked(_ sender:NSButton){guard sender.tag<breadcrumbAddresses.count else{return};navigate(NodeIdentity(address:breadcrumbAddresses[sender.tag]))}
     @objc func allBreadcrumbs(_ sender:NSButton){

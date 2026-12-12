@@ -77,7 +77,7 @@ final class TreeRow:NSTableCellView {
         }
         label.attributedStringValue=text;typeLabel.stringValue=node.compactType
         typeLabel.textColor=node.embedded != nil ? ScopeTheme.blue:ScopeTheme.muted
-        toolTip=NodePaths(node).logical;setAccessibilityLabel(key+(value.isEmpty ? "":": "+value)+" · "+node.compactType)
+        toolTip=node.logicalPath;setAccessibilityLabel(key+(value.isEmpty ? "":": "+value)+" · "+node.compactType)
     }
 }
 final class QuickPanel:NSPanel {

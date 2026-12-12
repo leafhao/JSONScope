@@ -54,6 +54,11 @@ func runExperienceTests()throws->Int {
     let textBatch=try applyDraftBatch([text],to:nested),textNode=textBatch.document.locate(b.address)!
     try check(textNode.0.token(textNode.1).kind==J_STRING && textNode.0.string(textNode.1)=="null","text mode stays string")
     let freshGrouped=JSONNode(try document("["+(0..<1300).map(String.init).joined(separator:",")+"]"),0)
+    let initial=PreparedTree.initial(freshGrouped)
+    try check(initial.visited<=256 && !initial.complete,"opening a large tree prepares only the first screen")
+    let dense="["+Array(repeating:"123",count:20_000).joined(separator:",")+"]"
+    let bounded=prettyJSON(dense,outputLimit:1501)
+    try check(bounded.utf8.count>=1501 && bounded.utf8.count<1510 && prettyJSON(dense).hasPrefix(bounded),"preview formatting stops at its output budget")
     let small=PreparedTree(freshGrouped,budget:12)
     try check(!freshGrouped.children()[1].childrenPrepared,"progressive preparation does not materialize every array group")
     try check(small.visited==12,"initial overview respects work budget for progressive expansion")

@@ -12,6 +12,10 @@ struct PreparedTree {
     let expansions:Set<NodeIdentity>
     let visited:Int
     let complete:Bool
+    // Materialize the first screen eagerly. Scrolling prepares subsequent branches.
+    static func initial(_ root: JSONNode) -> PreparedTree {
+        PreparedTree(root, budget: 256)
+    }
     init(_ root:JSONNode,budget:Int=8_000){
         self.root=root
         var work=[root],cursor=0,ids=Set<NodeIdentity>()
@@ -23,6 +27,16 @@ struct PreparedTree {
     }
 }
 extension JSONNode {
+    var logicalPath:String {
+        var result="$"
+        for step in address {
+            switch step {
+            case let .member(ordinal,key):result += key.map(pathComponent) ?? "[\(ordinal)]"
+            case let .decode(layers):result += " → 解析字符串\(layers>1 ? " ×\(layers)":"") → $"
+            }
+        }
+        return result
+    }
     var compactType:String {
         if groupStart != nil{return "\(groupCount) 项"}
         if index==0,document.format == .jsonLines{return "JSONL · \(token.count) 条记录"}

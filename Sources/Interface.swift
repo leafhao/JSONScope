@@ -88,7 +88,9 @@ extension ViewerController {
         let cancel=button("取消","xmark",#selector(cancelDraft));let hint=NSTextField(labelWithString:"⌘S 应用并保存");hint.font = .systemFont(ofSize:11);hint.textColor = .secondaryLabelColor
         editFooter.orientation = .horizontal;editFooter.spacing=9;for v in [hint,NSView(),cancel,applyButton!]{editFooter.addArrangedSubview(v)};editFooter.isHidden=true
         details.font = .systemFont(ofSize:11);details.textColor = .secondaryLabelColor;details.lineBreakMode = .byTruncatingMiddle
-        let bottom=NSStackView(views:[errorLabel,editFooter,details]);bottom.orientation = .vertical;bottom.detachesHiddenViews=true;bottom.alignment = .leading;bottom.spacing=8;bottom.translatesAutoresizingMaskIntoConstraints=false;right.addSubview(bottom)
+        expandTextButton=button("展开剩余预览","chevron.down",#selector(expandTextPreview))
+        expandTextButton.isHidden=true
+        let bottom=NSStackView(views:[errorLabel,editFooter,expandTextButton!,details]);bottom.orientation = .vertical;bottom.detachesHiddenViews=true;bottom.alignment = .leading;bottom.spacing=8;bottom.translatesAutoresizingMaskIntoConstraints=false;right.addSubview(bottom)
         for v in [errorLabel,editFooter,details]{v.widthAnchor.constraint(equalTo:bottom.widthAnchor).isActive=true}
         rawScroll.translatesAutoresizingMaskIntoConstraints=false;rawScroll.hasVerticalScroller=true;rawScroll.autohidesScrollers=true;rawScroll.documentView=rawText
         rawText.backgroundColor=ScopeTheme.background;rawText.isEditable=false;rawText.isSelectable=true;rawText.isRichText=false;rawText.font = .monospacedSystemFont(ofSize:13,weight:.regular);rawText.textContainerInset=NSSize(width:24,height:20);rawText.autoresizingMask=[.width];rawText.isVerticallyResizable=true;rawText.isHorizontallyResizable=false;rawText.textContainer?.widthTracksTextView=true

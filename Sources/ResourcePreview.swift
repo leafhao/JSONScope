@@ -8,6 +8,7 @@ extension ViewerController {
             resourceRequestID=UUID();remoteRequest?.cancel();remoteRequest=nil;resourceLoading=false;loadResourceButton.title="重新加载";status.stringValue="已取消链接加载";return
         }
         guard let url=currentResourceURL,let node=currentNode,tabs.selectedSegment==0 else{return}
+        expandTextButton.isHidden=true
         let generation=previewGeneration,identity=node.identity,requestID=UUID();resourceRequestID=requestID
         remoteJSON=nil;openResourceJSONButton.isHidden=true;resourceLoading=true;loadResourceButton.title="取消加载";status.stringValue="正在读取链接内容…"
         remoteRequest=RemoteResourceLoader(url:url){[weak self] result in
@@ -27,7 +28,7 @@ extension ViewerController {
                 let kind=resource.json != nil ? "JSON":resource.mode.rawValue
                 self.details.stringValue="链接内容 · "+kind+(resource.bytes>0 ? " · "+ByteCountFormatter.string(fromByteCount:Int64(resource.bytes),countStyle:.file):"")+" · 只读"
                 if resource.mode == .text {
-                    self.setRawText(resource.text,highlight:resource.json != nil);self.web.isHidden=true;self.rawScroll.isHidden=false
+                    self.showTextPreview(resource.text,highlight:resource.json != nil);self.web.isHidden=true;self.rawScroll.isHidden=false
                 }else{
                     self.web.isHidden=false;self.rawScroll.isHidden=true;self.setPayload(["mode":resource.mode == .image ? "image":resource.mode.rawValue.lowercased(),"text":resource.text])
                 }
@@ -37,5 +38,9 @@ extension ViewerController {
             }
         }
     }
-    func windowWillClose(_ notification:Notification){remoteRequest?.cancel();remoteRequest=nil}
+    func windowWillClose(_ notification:Notification){
+        loadGeneration += 1;previewGeneration += 1;searchGeneration += 1;overviewGeneration += 1
+        visibleExpansionTask?.cancel();searchTask?.cancel();searchCancellation?.cancel();previewQueue.cancelAllOperations()
+        remoteRequest?.cancel();remoteRequest=nil
+    }
 }

@@ -56,20 +56,19 @@ struct NodePaths {
     let jsonPath:String,pointer:String,logical:String,javascript:String,python:String
     init(_ node:JSONNode) {
         jsonPath=node.document.path(node.index);pointer=node.document.pointer(node.index)
-        var logical="$",js="data",py="data"
+        var js="data",py="data"
         for step in node.address {
             switch step {
             case let .member(n,key):
                 if let key {
                     let q=String(decoding:(try? quotedJSON(key)) ?? Data(),as:UTF8.self)
-                    logical += pathComponent(key);js += pathComponent(key);py += "["+q+"]"
-                }else{let sub="[\(n)]";logical += sub;js += sub;py += sub}
+                    js += pathComponent(key);py += "["+q+"]"
+                }else{let sub="[\(n)]";js += sub;py += sub}
             case let .decode(layers):
-                logical += " → 解析字符串\(layers>1 ? " ×\(layers)":"") → $"
                 for _ in 0..<layers {js="JSON.parse(\(js))";py="json.loads(\(py))"}
             }
         }
-        self.logical=logical;javascript=js;python=py
+        self.logical=node.logicalPath;javascript=js;python=py
     }
 }
 struct BytePatch {

@@ -36,6 +36,8 @@ final class JSONDocument {
         let t = token(i)
         guard t.kind == J_STRING else { return raw(i) }
         let bytes = data[Int(t.start)..<Int(t.end)]
+        let body = bytes.dropFirst().dropLast()
+        if !body.contains(92) { return String(decoding: body, as: UTF8.self) }
         return (try? JSONDecoder().decode(String.self, from:Data(bytes))) ?? raw(i)
     }
     func stringPrefix(_ i: Int, limit: Int = 220) -> String {
@@ -107,7 +109,8 @@ final class JSONDocument {
 }
 
 func pathComponent(_ key: String) -> String {
-    if key.range(of:"^[A-Za-z_$][A-Za-z0-9_$]*$",options:.regularExpression) != nil { return "."+key }
+    func identifierStart(_ b:UInt8)->Bool { (65...90).contains(b) || (97...122).contains(b) || b==95 || b==36 }
+    if let first=key.utf8.first,identifierStart(first),key.utf8.dropFirst().allSatisfy({identifierStart($0) || (48...57).contains($0)}) { return "."+key }
     let encoded=(try? quotedJSON(key)).flatMap{String(data:$0,encoding:.utf8)} ?? "\"\(key)\""
     return "["+encoded+"]"
 }
@@ -209,11 +212,12 @@ final class JSONNode: NSObject {
 extension String { func prefixString(_ n:Int)->String {count>n ? String(prefix(n))+"…":self} }
 
 /// Formats bytes without converting numbers through Double or collapsing duplicate keys.
-func prettyJSON(_ text:String) -> String {
+func prettyJSON(_ text:String,outputLimit:Int?=nil) -> String {
     let bytes=Array(text.utf8);var result=[UInt8]();result.reserveCapacity(bytes.count+bytes.count/8)
     var depth=0,inString=false,escape=false,last:UInt8=0
     func newline(){result.append(10);for _ in 0..<max(0,depth){result.append(contentsOf:[32,32])}}
     for c in bytes {
+        if let outputLimit,result.count>=outputLimit{break}
         if inString {result.append(c);if escape{escape=false}else if c==92{escape=true}else if c==34{inString=false};continue}
         if [UInt8(32),9,10,13].contains(c){continue}
         switch c {
@@ -235,8 +239,8 @@ func webResourceURL(_ text:String)->URL? {
     guard !t.isEmpty,!t.contains(where:{$0.isWhitespace}),let u=URL(string:t),["http","https"].contains(u.scheme?.lowercased() ?? ""),let host=u.host,!host.isEmpty else{return nil}
     return u
 }
-func detectedMode(_ text:String)->ContentMode {
-    if Base64Image.candidate(String(text.prefix(128))),Base64Image.dataURL(text) != nil{return .image}
+func detectedMode(_ text:String,checkBase64:Bool=true)->ContentMode {
+    if checkBase64,Base64Image.candidate(String(text.prefix(128))),Base64Image.dataURL(text) != nil{return .image}
     if let url=webResourceURL(text) {
         let images:Set<String>=["png","jpg","jpeg","gif","webp","avif","heic","heif","bmp","tif","tiff","ico","svg"]
         return images.contains(url.pathExtension.lowercased()) ? .image:.url

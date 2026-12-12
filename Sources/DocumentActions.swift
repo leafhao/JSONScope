@@ -56,6 +56,7 @@ extension ViewerController {
     func displayDraft(_ node:JSONNode){
         guard let draft=drafts[node.identity] else{return}
         remoteRequest?.cancel();remoteRequest=nil;resourceLoading=false;resourceTools.isHidden=true
+        previewWork?.cancel();expandTextButton.isHidden=true
         previewGeneration += 1;tabs.selectedSegment=1;tabs.isEnabled=true;modes.isHidden=true
         web.isHidden=true;setPayload(["mode":"text","text":""]);rawScroll.isHidden=false;imageTools.isHidden=true
         editBar.isHidden=false;editFooter.isHidden=false;errorLabel.isHidden=false
@@ -127,7 +128,7 @@ extension ViewerController {
         DispatchQueue.global(qos:.userInitiated).async{[weak self] in
             let result=Result{()->(DraftBatch,PreparedTree) in
                 let batch=try applyDraftBatch(selected,to:doc);let root=JSONNode(batch.document,0,address:[])
-                return (batch,PreparedTree(root,budget:batch.document.data.count<8_000_000 && batch.document.count<12_000 ? 12_000:2_000))
+                return (batch,PreparedTree.initial(root))
             }
             DispatchQueue.main.async{guard let self else{completion(false);return}
                 switch result {
@@ -151,7 +152,7 @@ extension ViewerController {
     }
     func installTree(_ tree:PreparedTree,selection:NodeIdentity?){
         let scroll=treeScroll.contentView.bounds.origin
-        overviewGeneration += 1;jsonDocument=tree.root.document;root=tree.root;overviewComplete=tree.complete
+        filteredChildren.removeAll();overviewGeneration += 1;jsonDocument=tree.root.document;root=tree.root;overviewComplete=tree.complete
         if autoExpansion{expandedIDs.formUnion(tree.expansions.filter{!manuallyCollapsed.contains($0)})}
         reloadTree(preservingSelection:selection,scroll:scroll)
         if let selection,let n=canonicalNode(selection,nearest:true){currentNode=n;showNode(n)}else{currentNode=tree.root;showNode(tree.root)}
@@ -165,7 +166,7 @@ extension ViewerController {
         guard let doc=jsonDocument,let record=(reverse ? undoEdits.last:redoEdits.last) else{return}
         isWorking=true;rawText.isEditable=false;spinner.startAnimation(nil);updateDocumentState()
         DispatchQueue.global(qos:.userInitiated).async{[weak self] in
-            let result=Result{let d=try JSONDocument(data:record.applying(to:doc.data,reverse:reverse),name:doc.name,format:doc.format,originalLines:doc.originalLines,originalArray:doc.originalArray);d.prepareLargeEmbedded();return PreparedTree(JSONNode(d,0,address:[]),budget:d.data.count<8_000_000 && d.count<12_000 ? 12_000:2_000)}
+            let result=Result{let d=try JSONDocument(data:record.applying(to:doc.data,reverse:reverse),name:doc.name,format:doc.format,originalLines:doc.originalLines,originalArray:doc.originalArray);d.prepareLargeEmbedded();return PreparedTree.initial(JSONNode(d,0,address:[]))}
             DispatchQueue.main.async{guard let self else{return};switch result {
             case .success(let tree):if reverse{self.undoEdits.removeLast();self.redoEdits.append(record);self.revision=record.beforeRevision}else{self.redoEdits.removeLast();self.undoEdits.append(record);self.revision=record.afterRevision};self.installTree(tree,selection:NodeIdentity(address:record.address));self.status.stringValue=reverse ? "已撤销修改":"已重做修改"
             case .failure(let error):self.showError(error)
