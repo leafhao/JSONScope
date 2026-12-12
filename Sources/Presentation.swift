@@ -81,21 +81,78 @@ struct SearchProjection {
     var matches=Set<[NodeStep]>()
     var ancestors=Set<[NodeStep]>()
     var wholeBranches=Set<[NodeStep]>()
+    static func find(_ query:String,in document:JSONDocument,branch:[NodeStep]?,cancellation:WorkCancellation)->SearchProjection {
+        var result=SearchProjection()
+        var visited=0
+        // JSONL repeats field names and short values across records. Restrict
+        // cached matches to one query and keep large strings out of the cache.
+        var shortMatches=[String:Bool]()
+        func matches(_ text:String)->Bool {
+            if text.isEmpty{return false}
+            if text.utf8.count>64{return text.localizedCaseInsensitiveContains(query)}
+            if let cached=shortMatches[text]{return cached}
+            let found=text.localizedCaseInsensitiveContains(query)
+            if shortMatches.count<2048{shortMatches[text]=found}
+            return found
+        }
+        func scan(_ doc:JSONDocument,start:Int,prefix:[NodeStep],depth:Int){
+            guard depth<16,!cancellation.isCancelled else{return}
+            for i in start..<Int(doc.token(start).next) {
+                if result.matches.count>=200{return}
+                visited += 1
+                if visited%256==0 && cancellation.isCancelled{return}
+                let token=doc.token(i)
+                if token.key==UInt32.max,token.parent != UInt32.max,doc.token(Int(token.parent)).kind==J_OBJECT{continue}
+                let keyMatch=token.key != UInt32.max && matches(doc.string(Int(token.key)))
+                let scalar=token.kind != J_OBJECT && token.kind != J_ARRAY
+                let possibleJSON=token.kind==J_STRING && doc.couldBeEmbedded(i)
+                let needsValue=scalar && !keyMatch
+                let value=needsValue ? (token.kind==J_STRING && token.end-token.start<=8_000_000 ? doc.string(i):doc.raw(i,limit:8_000_000)):""
+                let valueMatch=matches(value)
+                if possibleJSON,(keyMatch || valueMatch || value.contains("\\u")),let inner=doc.embeddedDocument(i) {
+                    let local=prefix+doc.localSteps(i)
+                    if keyMatch{result.include(local,branch:true)}
+                    scan(inner,start:0,prefix:local+[.decode(inner.origin?.envelopes.count ?? 1)],depth:depth+1)
+                }else if keyMatch || valueMatch {
+                    result.include(prefix+doc.localSteps(i),branch:keyMatch && !scalar)
+                }
+            }
+        }
+        // Token.next skips the entire subtree. For a decoded JSON string
+        // localSteps already includes all members after the last boundary.
+        let address=branch ?? []
+        guard let (doc,start)=document.locate(address) else{return result}
+        var prefix=[NodeStep](),depth=0
+        for (index,step) in address.enumerated() {
+            if case .decode=step {prefix=Array(address[...index]);depth += 1}
+        }
+        scan(doc,start:start,prefix:prefix,depth:depth)
+        return result
+    }
     mutating func include(_ address:[NodeStep],branch:Bool){
         matches.insert(address)
         for count in 0...address.count {ancestors.insert(Array(address.prefix(count)))}
         if branch {wholeBranches.insert(address)}
     }
+    func includesSubtree(_ address:[NodeStep])->Bool {
+        guard !wholeBranches.isEmpty else{return false}
+        var prefix=address
+        while !wholeBranches.contains(prefix) {
+            guard !prefix.isEmpty else{return false}
+            prefix.removeLast()
+        }
+        return true
+    }
     func allows(_ node:JSONNode)->Bool {
         let a=node.address
         if node.groupStart != nil {
-            if wholeBranches.contains(where:{addressContains($0,a)}){return true}
+            if includesSubtree(a){return true}
             return matches.contains {address in
                 guard addressContains(a,address),address.count>a.count,case let .member(n,_)=address[a.count] else{return false}
                 return n>=node.groupOrdinal && n<node.groupOrdinal+node.groupCount
             }
         }
-        return ancestors.contains(a) || wholeBranches.contains(where:{addressContains($0,a)})
+        return ancestors.contains(a) || includesSubtree(a)
     }
 }
 

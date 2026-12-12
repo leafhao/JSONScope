@@ -46,16 +46,28 @@ final class TreeRow:NSTableCellView {
     let icon=NSImageView(),label=NSTextField(labelWithString:""),typeLabel=NSTextField(labelWithString:"")
     override init(frame:NSRect){
         super.init(frame:frame)
-        for v in [icon,label,typeLabel]{v.translatesAutoresizingMaskIntoConstraints=false;addSubview(v)}
+        for v in [icon,label,typeLabel]{addSubview(v)}
         label.maximumNumberOfLines=1;label.cell?.usesSingleLineMode=true;label.cell?.wraps=false
-        label.lineBreakMode = .byTruncatingTail;label.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        label.lineBreakMode = .byTruncatingTail
         typeLabel.font = .systemFont(ofSize:11);typeLabel.textColor = ScopeTheme.muted;typeLabel.lineBreakMode = .byTruncatingTail
-        typeLabel.setContentCompressionResistancePriority(.required,for:.horizontal)
         icon.contentTintColor = .tertiaryLabelColor;icon.imageScaling = .scaleProportionallyDown
-        NSLayoutConstraint.activate([icon.leadingAnchor.constraint(equalTo:leadingAnchor,constant:2),icon.widthAnchor.constraint(equalToConstant:15),icon.heightAnchor.constraint(equalToConstant:15),icon.centerYAnchor.constraint(equalTo:centerYAnchor),label.leadingAnchor.constraint(equalTo:icon.trailingAnchor,constant:6),label.trailingAnchor.constraint(equalTo:typeLabel.leadingAnchor,constant:-10),label.centerYAnchor.constraint(equalTo:centerYAnchor),typeLabel.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-9),typeLabel.centerYAnchor.constraint(equalTo:centerYAnchor)])
+    }
+    // The outline controls indentation and row height. Only the trailing type
+    // needs measuring, regardless of the length of the key and inline value.
+    override func layout(){
+        super.layout()
+        let width=max(0,bounds.width-32)
+        // intrinsicContentSize excludes the text field's alignment insets.
+        let insets=typeLabel.alignmentRectInsets
+        let typeWidth=min(width,ceil(typeLabel.intrinsicContentSize.width+insets.left+insets.right)+2)
+        let typeX=max(23,bounds.width-9-typeWidth)
+        icon.frame=NSRect(x:2,y:floor((bounds.height-15)/2),width:15,height:15)
+        label.frame=NSRect(x:23,y:floor((bounds.height-17)/2),width:max(0,typeX-33),height:17)
+        typeLabel.frame=NSRect(x:typeX,y:floor((bounds.height-15)/2),width:typeWidth,height:15)
     }
     required init?(coder:NSCoder){fatalError()}
     func configure(_ node:JSONNode,expanded:Bool,query:String,draftError:Bool?,hasDraft:Bool){
+        needsLayout=true
         icon.image=NSImage(systemSymbolName:node.typeSymbol,accessibilityDescription:nil)
         let font=NSFont.monospacedSystemFont(ofSize:12,weight:.regular)
         let key=node.label.replacingOccurrences(of:"\n",with:"↵").replacingOccurrences(of:"\t",with:"⇥")
@@ -77,7 +89,7 @@ final class TreeRow:NSTableCellView {
         }
         label.attributedStringValue=text;typeLabel.stringValue=node.compactType
         typeLabel.textColor=node.embedded != nil ? ScopeTheme.blue:ScopeTheme.muted
-        toolTip=node.logicalPath;setAccessibilityLabel(key+(value.isEmpty ? "":": "+value)+" · "+node.compactType)
+        toolTip=node.logicalPath;setAccessibilityLabel(key+(value.isEmpty ? "":": "+value)+" · "+typeLabel.stringValue)
     }
 }
 final class QuickPanel:NSPanel {

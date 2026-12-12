@@ -51,7 +51,9 @@ static int container(Parser *p,uint32_t parent,uint32_t key,int depth,uint32_t *
             if(!str(p,i,UINT32_MAX,&k))return 0;ws(p);
             if(p->p>=p->n||p->s[p->p++]!=':')return fail(p,"Expected ':' after object key");ws(p);
         }
-        if(!value(p,i,k,depth+1,&v))return 0;p->t[i].count++;ws(p);
+        if(!value(p,i,k,depth+1,&v))return 0;
+        p->t[v].ordinal=p->t[i].count++;
+        ws(p);
         if(p->p>=p->n)return fail(p,"Unterminated object or array");
         if(p->s[p->p]==end){p->p++;break;}
         if(p->s[p->p++]!=',')return fail(p,"Expected ',' between values");ws(p);

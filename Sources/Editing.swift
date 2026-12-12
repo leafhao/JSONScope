@@ -20,10 +20,10 @@ extension JSONDocument {
     func localSteps(_ index:Int)->[NodeStep] {
         var steps:[NodeStep]=[],i=index
         while token(i).parent != UInt32.max {
-            let t=token(i),parent=Int(t.parent),object=token(parent).kind==J_OBJECT
-            var p=parent+1,n=0
-            while (object ? p+1:p)<i {if object{p += 1};p=Int(token(p).next);n += 1}
-            steps.append(.member(n,object ? string(Int(t.key)):nil));i=parent
+            let t=token(i)
+            let key=t.key==UInt32.max ? nil:string(Int(t.key))
+            steps.append(.member(Int(t.ordinal),key))
+            i=Int(t.parent)
         }
         return steps.reversed()
     }

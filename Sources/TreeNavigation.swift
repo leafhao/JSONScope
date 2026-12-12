@@ -5,14 +5,20 @@ extension ViewerController {
         guard let projection else{return node.children()}
         let id=ObjectIdentifier(node)
         if let cached=filteredChildren[id]{return cached}
-        let visible=node.children().filter{projection.allows($0)}
+        let children=node.children()
+        let visible=projection.includesSubtree(node.address) ? children:children.filter{projection.allows($0)}
         filteredChildren[id]=visible
         return visible
     }
     func outlineView(_ view:NSOutlineView,numberOfChildrenOfItem item:Any?)->Int{if let n=item as? JSONNode{return childrenForView(n).count};return root==nil ? 0:1}
     func outlineView(_ view:NSOutlineView,child index:Int,ofItem item:Any?)->Any{if let n=item as? JSONNode{return childrenForView(n)[index]};return root!}
-    func outlineView(_ view:NSOutlineView,isItemExpandable item:Any)->Bool{guard let n=item as? JSONNode else{return false};return projection == nil ? n.expandable:!childrenForView(n).isEmpty}
-    func outlineView(_ view:NSOutlineView,rowViewForItem item:Any)->NSTableRowView?{SourceRow()}
+    func outlineView(_ view:NSOutlineView,isItemExpandable item:Any)->Bool{guard let n=item as? JSONNode else{return false};return n.expandable && (projection == nil || !childrenForView(n).isEmpty)}
+    func outlineView(_ view:NSOutlineView,rowViewForItem item:Any)->NSTableRowView?{
+        let id=NSUserInterfaceItemIdentifier("sourceRow")
+        let row=(view.makeView(withIdentifier:id,owner:self) as? SourceRow) ?? SourceRow()
+        row.identifier=id
+        return row
+    }
     func outlineView(_ view:NSOutlineView,viewFor tableColumn:NSTableColumn?,item:Any)->NSView?{
         guard let n=item as? JSONNode else{return nil};let id=NSUserInterfaceItemIdentifier("node")
         let row=(view.makeView(withIdentifier:id,owner:self) as? TreeRow) ?? TreeRow(frame:.zero);row.identifier=id
@@ -58,9 +64,9 @@ extension ViewerController {
         for step in identity.address {
             guard case let .member(ordinal,key)=step else{continue}
             var children=n.children()
-            if reveal{outline.expandItem(n);expandedIDs.insert(n.identity)}
-            if let group=children.first(where:{$0.groupStart != nil && ordinal >= $0.groupOrdinal && ordinal<$0.groupOrdinal+$0.groupCount}) {
-                if reveal{outline.expandItem(group);expandedIDs.insert(group.identity)}
+            if reveal,!outline.isItemExpanded(n){outline.expandItem(n);expandedIDs.insert(n.identity)}
+            if children.first?.groupStart != nil,let group=children.first(where:{$0.groupStart != nil && ordinal >= $0.groupOrdinal && ordinal<$0.groupOrdinal+$0.groupCount}) {
+                if reveal,!outline.isItemExpanded(group){outline.expandItem(group);expandedIDs.insert(group.identity)}
                 children=group.children()
                 let offset=ordinal-group.groupOrdinal
                 guard offset<children.count else{return nearest ? n:nil}
@@ -91,16 +97,22 @@ extension ViewerController {
         if projection==nil,autoExpansion,manuallyCollapsed.isEmpty,overviewComplete {outline.expandItem(root,expandChildren:true)}else{expand(root)}
         outline.endUpdates()
         if let identity,let n=canonicalNode(identity,nearest:true),outline.row(forItem:n)>=0{outline.selectRowIndexes(IndexSet(integer:outline.row(forItem:n)),byExtendingSelection:false);currentNode=n}
-        let visible=outline.rows(in:treeScroll.contentView.bounds)
-        if visible.location != NSNotFound,visible.length>0 {outline.reloadData(forRowIndexes:IndexSet(integersIn:visible.location..<min(NSMaxRange(visible),outline.numberOfRows)),columnIndexes:IndexSet(integer:0))}
         programmaticExpansion=false;suppressSelection=false
         if let scroll{treeScroll.contentView.scroll(to:NSPoint(x:0,y:scroll.y));treeScroll.reflectScrolledClipView(treeScroll.contentView)}
+        refreshVisibleRows()
+    }
+    private func refreshVisibleRows(){
+        let visible=outline.rows(in:treeScroll.contentView.bounds)
+        guard visible.location != NSNotFound,visible.length>0 else{return}
+        for row in visible.location..<min(NSMaxRange(visible),outline.numberOfRows) {
+            if let node=outline.item(atRow:row) as? JSONNode {refreshTreeRow(node)}
+        }
     }
     func selectNode(_ node:JSONNode,addHistory:Bool,reveal:Bool=true){
         let target=node.identity
         if projection != nil && !(projection?.allows(node) ?? true){clearSearch()}
         suppressSelection=true;programmaticExpansion=true
-        let n=reveal ? (canonicalNode(target,nearest:true,reveal:true) ?? node):node
+        let n=reveal && outline.row(forItem:node)<0 ? (canonicalNode(target,nearest:true,reveal:true) ?? node):node
         let row=outline.row(forItem:n)
         if row>=0{outline.selectRowIndexes(IndexSet(integer:row),byExtendingSelection:false);if reveal{outline.scrollRowToVisible(row)}}
         programmaticExpansion=false;suppressSelection=false
@@ -132,12 +144,7 @@ extension ViewerController {
             }
             expandedIDs=[root.identity];programmaticExpansion=false;suppressSelection=false
             expandButton.setAccessibilityLabel("展开全部")
-            let visible=outline.rows(in:treeScroll.contentView.bounds)
-            if visible.location != NSNotFound {
-                for row in visible.location..<min(NSMaxRange(visible),outline.numberOfRows) {
-                    if let node=outline.item(atRow:row) as? JSONNode{refreshTreeRow(node)}
-                }
-            }
+            refreshVisibleRows()
             if selectedRow<0{selectNode(root,addHistory:true,reveal:false)}
         }else{autoExpansion=true;manuallyCollapsed=[];prepareAndExpand(root,budget:8_000);expandButton.setAccessibilityLabel("收起全部")}
     }
@@ -222,42 +229,22 @@ extension ViewerController {
         let query=search.stringValue.trimmingCharacters(in:.whitespacesAndNewlines);searchQuery=query
         guard let document=jsonDocument else{return}
         if query.isEmpty {
+            let hadResults=projection != nil
             projection=nil;showSearchTools(false)
-            if let saved=searchSnapshot{expandedIDs=saved.0;reloadTree(preservingSelection:saved.2,scroll:saved.1);if let n=currentNode{showNode(n)}}else{reloadTree(preservingSelection:currentNode?.identity)}
+            if hadResults,let saved=searchSnapshot {
+                let previous=currentNode
+                expandedIDs=saved.0
+                reloadTree(preservingSelection:saved.2,scroll:saved.1)
+                if let node=currentNode,node !== previous {showNode(node)}
+            }else{refreshVisibleRows()}
             searchSnapshot=nil;searchBranch=nil;searchScope.selectItem(at:0);status.stringValue="选中即预览 · 原始值双击编辑";return
         }
         visibleExpansionTask?.cancel();overviewGeneration += 1
         if searchSnapshot==nil{searchSnapshot=(expandedIDs,treeScroll.contentView.bounds.origin,currentNode?.identity)}
         showSearchTools(true);searchCount.stringValue="正在查找…";let branch=searchBranch
         let work=DispatchWorkItem{[weak self] in
-            var result=SearchProjection(),visited=0
-            func scan(_ doc:JSONDocument,_ prefix:[NodeStep],_ depth:Int){
-                guard depth<16 else{return}
-                for i in 0..<doc.count {
-                    if result.matches.count>=200{return};visited += 1
-                    if visited%256==0 && cancellation.isCancelled{return}
-                    let token=doc.token(i)
-                    if token.parent != UInt32.max,doc.token(Int(token.parent)).kind==J_OBJECT,token.key==UInt32.max{continue}
-                    let key=token.key==UInt32.max ? "":doc.string(Int(token.key))
-                    let keyMatch=key.localizedCaseInsensitiveContains(query)
-                    let scalar=token.kind != J_OBJECT && token.kind != J_ARRAY
-                    let value=scalar ? (token.kind==J_STRING && token.end-token.start<=8_000_000 ? doc.string(i):doc.raw(i,limit:8_000_000)):""
-                    let valueMatch=scalar && value.localizedCaseInsensitiveContains(query)
-                    // Avoid parsing every embedded string in a large document when its text
-                    // cannot match. Unicode escapes are the one case requiring a deeper scan.
-                    if token.kind==J_STRING,doc.couldBeEmbedded(i),(keyMatch || valueMatch || value.contains("\\u")),let inner=doc.embeddedDocument(i) {
-                        let local=prefix+doc.localSteps(i)
-                        if let branch,!addressContains(branch,local),!addressContains(local,branch){continue}
-                        if keyMatch,(branch==nil || addressContains(branch!,local)){result.include(local,branch:true)}
-                        scan(inner,local+[.decode(inner.origin?.envelopes.count ?? 1)],depth+1);continue
-                    }
-                    guard keyMatch || valueMatch else{continue}
-                    let local=prefix+doc.localSteps(i)
-                    if let branch,!addressContains(branch,local){continue}
-                    result.include(local,branch:keyMatch && !scalar)
-                }
-            }
-            scan(document,[],0)
+            let result=SearchProjection.find(query,in:document,branch:branch,cancellation:cancellation)
+            guard !cancellation.isCancelled else{return}
             DispatchQueue.main.async{guard let self,self.searchGeneration==generation,self.jsonDocument === document else{return}
                 self.projection=result;self.reloadTree(preservingSelection:self.currentNode?.identity,scroll:.zero)
                 if self.currentNode.map({self.outline.row(forItem:$0)<0}) ?? true {
@@ -267,24 +254,59 @@ extension ViewerController {
                 self.searchCount.stringValue="\(result.matches.count) 个匹配\(result.matches.count>=200 ? "（前 200 项）":"")";self.status.stringValue="查找保留祖先路径 · 包含嵌套 JSON · 超长单值搜索前 8 MB"
             }
         }
-        searchTask=work;DispatchQueue.global(qos:.userInitiated).asyncAfter(deadline:.now()+0.25,execute:work)
+        searchTask=work;DispatchQueue.global(qos:.userInitiated).asyncAfter(deadline:.now()+0.15,execute:work)
     }
     func refreshBreadcrumbs(){
-        for v in crumbs.arrangedSubviews{crumbs.removeArrangedSubview(v);v.removeFromSuperview()};breadcrumbAddresses=[]
-        guard let n=currentNode else{return}
-        var items:[(String,[NodeStep],Bool)]=[("$",[],false)],prefix:[NodeStep]=[]
-        for step in n.address {
+        guard let node=currentNode else{return}
+        var items:[(title:String,address:[NodeStep],boundary:Bool)]=[("$",[],false)]
+        var prefix:[NodeStep]=[]
+        for step in node.address {
             switch step {
-            case .decode:items.append(("JSON ↳",prefix,true));prefix.append(step)
-            case let .member(ordinal,key):prefix.append(step);items.append((key ?? "[\(ordinal)]",prefix,false))
+            case .decode:
+                items.append(("JSON ↳",prefix,true))
+                prefix.append(step)
+            case let .member(ordinal,key):
+                prefix.append(step)
+                items.append((key ?? "[\(ordinal)]",prefix,false))
             }
         }
-        let visible=items.count>7 ? [items[0],("…",[],false)]+Array(items.suffix(5)):items
-        for (title,address,boundary) in visible {
-            let b=NSButton(title:title.isEmpty ? "\"\"":title,target:self,action:title=="…" ? #selector(allBreadcrumbs(_:)):#selector(breadcrumbClicked(_:)));b.bezelStyle = .inline;b.font = boundary ? .systemFont(ofSize:10,weight:.medium):.monospacedSystemFont(ofSize:11,weight:.regular);b.contentTintColor=boundary ? .controlAccentColor:.secondaryLabelColor;b.lineBreakMode = .byTruncatingMiddle;b.toolTip=title=="…" ? n.logicalPath:title;b.tag=breadcrumbAddresses.count;breadcrumbAddresses.append(address);b.widthAnchor.constraint(lessThanOrEqualToConstant:135).isActive=true;b.setContentCompressionResistancePriority(.defaultLow,for:.horizontal);crumbs.addArrangedSubview(b)
-            if title != visible.last?.0{let sep=NSTextField(labelWithString:"›");sep.textColor = .tertiaryLabelColor;sep.font = .systemFont(ofSize:11);crumbs.addArrangedSubview(sep)}
+        let compact=items.count>7
+        if compact {items=[items[0],("…",[],false)]+items.suffix(5)}
+        let logicalPath=node.logicalPath
+        // Neighbouring selections often change only the final segment.
+        while crumbs.arrangedSubviews.count>items.count*2-1 {
+            crumbs.arrangedSubviews.last?.removeFromSuperview()
         }
-        crumbs.toolTip=n.logicalPath;refreshHistoryButtons()
+        for (index,item) in items.enumerated() {
+            let button:NSButton
+            if index*2<crumbs.arrangedSubviews.count,let existing=crumbs.arrangedSubviews[index*2] as? NSButton {
+                button=existing
+            }else{
+                if index>0 {
+                    let separator=NSTextField(labelWithString:"›")
+                    separator.textColor = .tertiaryLabelColor
+                    separator.font = .systemFont(ofSize:11)
+                    crumbs.addArrangedSubview(separator)
+                }
+                button=NSButton(title:"",target:self,action:nil)
+                button.bezelStyle = .inline
+                button.lineBreakMode = .byTruncatingMiddle
+                button.tag=index
+                button.widthAnchor.constraint(lessThanOrEqualToConstant:135).isActive=true
+                button.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+                crumbs.addArrangedSubview(button)
+            }
+            let isMenu=compact && index==1
+            let title=item.title.isEmpty ? "\"\"":item.title
+            if button.title != title {button.title=title}
+            button.action=isMenu ? #selector(allBreadcrumbs(_:)):#selector(breadcrumbClicked(_:))
+            button.font=item.boundary ? .systemFont(ofSize:10,weight:.medium):.monospacedSystemFont(ofSize:11,weight:.regular)
+            button.contentTintColor=item.boundary ? .controlAccentColor:.secondaryLabelColor
+            button.toolTip=isMenu ? logicalPath:item.title
+        }
+        breadcrumbAddresses=items.map(\.address)
+        crumbs.toolTip=logicalPath
+        refreshHistoryButtons()
     }
     @objc func breadcrumbClicked(_ sender:NSButton){guard sender.tag<breadcrumbAddresses.count else{return};navigate(NodeIdentity(address:breadcrumbAddresses[sender.tag]))}
     @objc func allBreadcrumbs(_ sender:NSButton){

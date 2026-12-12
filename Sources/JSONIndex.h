@@ -3,7 +3,7 @@
 enum { J_OBJECT=1, J_ARRAY, J_STRING, J_NUMBER, J_BOOL, J_NULL };
 typedef struct {
     uint64_t start, end;
-    uint32_t next, count, parent, key, kind;
+    uint32_t next, count, parent, key, kind, ordinal;
 } JSToken;
 typedef struct {
     JSToken *tokens;

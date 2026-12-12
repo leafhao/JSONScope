@@ -98,9 +98,7 @@ final class JSONDocument {
             let t=token(p), parent=Int(t.parent)
             if t.key != UInt32.max { parts.append(pathComponent(string(Int(t.key)))) }
             else if token(parent).kind == J_ARRAY {
-                var sibling=parent+1,n=0
-                while sibling<p { sibling=Int(token(sibling).next);n += 1 }
-                parts.append("[\(n)]")
+                parts.append("[\(t.ordinal)]")
             }
             p=parent
         }

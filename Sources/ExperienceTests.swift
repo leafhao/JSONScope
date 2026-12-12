@@ -27,6 +27,18 @@ func runExperienceTests()throws->Int {
     let nested=try document("{\"payload\":"+String(decoding:try quotedJSON(middle),as:UTF8.self)+",\"keep\":1.2300e50}")
     let payload=JSONNode(nested,0).children()[0],body=payload.children()[0],a=body.children()[0],b=body.children()[1]
     try check(a.address==a.document.address(a.index),"address retains both string parsing boundaries")
+    let scoped=SearchProjection.find("ORIGINAL",in:nested,branch:body.address,cancellation:WorkCancellation())
+    try check(scoped.matches==[b.address],"branch search preserves nested string boundaries")
+    let leafOnly=SearchProjection.find("original",in:nested,branch:a.address,cancellation:WorkCancellation())
+    try check(leafOnly.matches.isEmpty,"branch search excludes sibling text")
+    let late=SearchProjection.find("1250",in:grouped.document,branch:[],cancellation:WorkCancellation())
+    try check(late.matches==[item.address] && late.allows(group),"search uses source ordinals beyond virtual groups")
+    let repeated=try document(#"[{"id":1,"id":2},{"id":3}]"#)
+    let ids=SearchProjection.find("id",in:repeated,branch:nil,cancellation:WorkCancellation())
+    try check(ids.matches.count==3 && ids.matches.contains([.member(0,nil),.member(1,"id")]),"duplicate field ordinals are distinct")
+    let cancelled=WorkCancellation()
+    cancelled.cancel()
+    try check(SearchProjection.find("id",in:repeated,branch:nil,cancellation:cancelled).matches.isEmpty,"cancelled scan stops immediately")
     var da=NodeDraft(node:a,text:a.rawValue());da.text="42"
     var db=NodeDraft(node:b,text:b.rawValue());db.text=String(decoding:try quotedJSON("你好\n\"new\""),as:UTF8.self)
     let batch=try applyDraftBatch([da,db],to:nested)
