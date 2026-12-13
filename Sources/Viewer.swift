@@ -99,7 +99,7 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
                 case .failure(let error):
                     self.status.stringValue=error.localizedDescription
                     if self.sourceURL==nil,let data=try? read(),let text=String(data:data,encoding:.utf8){self.onRepair?(text)}
-                    else{self.rawText.isEditable=false;self.rawText.string="无法解析 JSON\n\n"+error.localizedDescription;self.rawScroll.isHidden=false;self.web.isHidden=true}
+                    else{self.rawText.isEditable=false;self.setRawText("无法解析 JSON\n\n"+error.localizedDescription)}
                 }
             }
         }
@@ -126,7 +126,6 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
     func webViewWebContentProcessDidTerminate(_ webView:WKWebView){
         webReady=false;webLoading=false
         if !web.isHidden {
-            web.isHidden=true;rawScroll.isHidden=false
             setRawText("预览已中断，重新选择字段可再次加载。")
         }
     }
@@ -148,7 +147,7 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
         // Fast selections finish before a progress message would be useful.
         DispatchQueue.main.asyncAfter(deadline:.now()+0.15){[weak self] in
             guard let self,self.previewGeneration==generation,self.rawScroll.isHidden,self.web.isHidden else{return}
-            self.setRawText("正在准备内容…");self.rawScroll.isHidden=false
+            self.setRawText("正在准备内容…")
         }
         let work=BlockOperation()
         work.addExecutionBlock{[weak self,weak work] in
@@ -187,7 +186,10 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
             DispatchQueue.main.async{guard let self,self.previewGeneration==generation,self.currentNode?.identity==node.identity,self.drafts[node.identity]==nil else{return}
                 self.previewText=text;self.previewMode=mode;self.previewNotice=notice;self.rawPreviewTruncated=truncated;self.rawText.canBeginEdit=raw && node.groupStart==nil && !linesRoot && !self.isWorking
                 self.details.stringValue=node.compactType+" · "+ByteCountFormatter.string(fromByteCount:Int64(length),countStyle:.file)+(raw ? " · 双击编辑":"")
-                if raw || mode == .text || mode == .url {self.showTextPreview(text,highlight:raw || node.embedded != nil || !node.isString);self.web.isHidden=true;self.rawScroll.isHidden=false;self.setPayload(["mode":"text","text":""])}
+                if raw || mode == .text || mode == .url {
+                    self.showTextPreview(text,highlight:raw || node.embedded != nil || !node.isString)
+                    self.setPayload(["mode":"text","text":""])
+                }
                 else{self.web.isHidden=false;self.rawScroll.isHidden=true;self.setPayload(["mode":mode == .image ? "image":mode.rawValue.lowercased(),"text":text,"notice":notice])}
                 if mode == .image{self.currentImageURL=text.hasPrefix("data:") ? nil:URL(string:text);self.imageTools.isHidden=false;self.imageZoom=100}
                 if !raw,mode == .url,let url=webResourceURL(text){self.currentResourceURL=url;self.resourceTools.isHidden=false;self.loadResourceButton.title="加载内容";self.loadResourceButton.isEnabled=true;self.openResourceJSONButton.isHidden=true;self.details.stringValue="URL · "+(url.pathExtension.isEmpty ? "类型待识别":url.pathExtension.uppercased())+" · 加载后按实际内容展示"}
@@ -218,8 +220,13 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
         if let node=currentNode{restoreRawScroll(node.identity)}
     }
     func setRawText(_ value:String,highlight:Bool=false){
+        // TextKit can retain the previous pixels if we replace text while its
+        // scroll view is hidden, especially when both values fit on one line.
+        web.isHidden=true
+        rawScroll.isHidden=false
         programmaticText=true;rawText.string=value;rawText.undoManager?.removeAllActions();rawText.textColor = ScopeTheme.text;programmaticText=false
         if highlight && value.utf8.count<=1_500_000{colorJSON(value)}
+        rawText.setNeedsDisplay(rawScroll.documentVisibleRect)
     }
     func colorJSON(_ value:String){
         // Dense values can have tens of thousands of attribute runs. Large explicit

@@ -58,7 +58,7 @@ extension ViewerController {
         remoteRequest?.cancel();remoteRequest=nil;resourceLoading=false;resourceTools.isHidden=true
         previewWork?.cancel();expandTextButton.isHidden=true
         previewGeneration += 1;tabs.selectedSegment=1;tabs.isEnabled=true;modes.isHidden=true
-        web.isHidden=true;setPayload(["mode":"text","text":""]);rawScroll.isHidden=false;imageTools.isHidden=true
+        setPayload(["mode":"text","text":""]);imageTools.isHidden=true
         editBar.isHidden=false;editFooter.isHidden=false;errorLabel.isHidden=false
         editModes.removeAllItems();editModes.addItem(withTitle:DraftMode.raw.rawValue)
         if node.isString{editModes.addItem(withTitle:DraftMode.text.rawValue)}

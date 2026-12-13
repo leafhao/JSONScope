@@ -18,7 +18,7 @@ extension ViewerController {
             case .failure(let error):
                 self.status.stringValue="链接加载失败："+error.localizedDescription
                 self.imageTools.isHidden=true;self.currentImageURL=nil;self.previewMode = .url;self.previewText=url.absoluteString
-                self.setRawText(url.absoluteString+"\n\n"+error.localizedDescription);self.web.isHidden=true;self.rawScroll.isHidden=false
+                self.setRawText(url.absoluteString+"\n\n"+error.localizedDescription)
             case .success(let resource):
                 self.remoteJSON=resource.json;self.openResourceJSONButton.isHidden=resource.json==nil
                 self.remoteName=url.lastPathComponent.isEmpty ? "链接中的 JSON":url.lastPathComponent
@@ -28,7 +28,7 @@ extension ViewerController {
                 let kind=resource.json != nil ? "JSON":resource.mode.rawValue
                 self.details.stringValue="链接内容 · "+kind+(resource.bytes>0 ? " · "+ByteCountFormatter.string(fromByteCount:Int64(resource.bytes),countStyle:.file):"")+" · 只读"
                 if resource.mode == .text {
-                    self.showTextPreview(resource.text,highlight:resource.json != nil);self.web.isHidden=true;self.rawScroll.isHidden=false
+                    self.showTextPreview(resource.text,highlight:resource.json != nil)
                 }else{
                     self.web.isHidden=false;self.rawScroll.isHidden=true;self.setPayload(["mode":resource.mode == .image ? "image":resource.mode.rawValue.lowercased(),"text":resource.text])
                 }
