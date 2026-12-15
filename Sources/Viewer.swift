@@ -200,11 +200,13 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
         previewWork=work
         previewQueue.addOperation(work)
     }
+    private static let previewByteLimit = 24_576
+
     // Keep long paragraphs out of TextKit layout until explicitly requested.
     func showTextPreview(_ text:String,highlight:Bool){
         previewHighlight=highlight
-        let prefixBytes=12_288
-        guard text.utf8.count>prefixBytes*2 else{
+        let prefixBytes=Self.previewByteLimit/2
+        guard text.utf8.count>Self.previewByteLimit else{
             expandTextButton.isHidden=true
             setRawText(text,highlight:highlight)
             return
@@ -224,14 +226,25 @@ final class ViewerController:NSWindowController,NSOutlineViewDataSource,NSOutlin
         // scroll view is hidden, especially when both values fit on one line.
         web.isHidden=true
         rawScroll.isHidden=false
-        programmaticText=true;rawText.string=value;rawText.undoManager?.removeAllActions();rawText.textColor = ScopeTheme.text;programmaticText=false
-        if highlight && value.utf8.count<=1_500_000{colorJSON(value)}
-        rawText.setNeedsDisplay(rawScroll.documentVisibleRect)
+        programmaticText=true
+        defer {programmaticText=false}
+        // Filling gaps from the previous value can keep TextKit re-laying out
+        // the same lines. Only use lazy layout for large expanded text or edits.
+        let lazyLayout=value.utf8.count>Self.previewByteLimit
+        if let manager=rawText.layoutManager,manager.allowsNonContiguousLayout != lazyLayout {
+            rawText.string=""
+            manager.allowsNonContiguousLayout=lazyLayout
+        }
+        rawText.string=value
+        rawText.undoManager?.removeAllActions()
+        rawText.textColor = ScopeTheme.text
+        if highlight {colorJSON(value)}
+        rawText.setNeedsDisplay(rawScroll.documentVisibleRect,avoidAdditionalLayout:true)
     }
     func colorJSON(_ value:String){
         // Dense values can have tens of thousands of attribute runs. Large explicit
         // previews and editors use plain text to keep typing and selection responsive.
-        guard value.utf8.count<=24_576,let storage=rawText.textStorage else{return};let units=Array(value.utf16)
+        guard value.utf8.count<=Self.previewByteLimit,let storage=rawText.textStorage else{return};let units=Array(value.utf16)
         let old=programmaticText;programmaticText=true
         let undo=rawText.undoManager,registration=undo?.isUndoRegistrationEnabled==true
         if registration{undo?.disableUndoRegistration()}
