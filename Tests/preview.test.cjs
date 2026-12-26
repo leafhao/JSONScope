@@ -1,6 +1,22 @@
 const {JSDOM}=require('jsdom');
 const fs=require('node:fs');const path=require('node:path');const assert=require('node:assert/strict');
 const dir=path.resolve(__dirname,'../Resources/Preview');
+// Verify the actual offline assets, since npm upgrades alone don't change the app.
+const modules=path.resolve(__dirname,'../node_modules');
+function checkAsset(source, target=path.basename(source)){
+ const expected=fs.readFileSync(path.join(modules,source));
+ assert.ok(expected.equals(fs.readFileSync(path.join(dir,target))), 'Outdated bundled asset: '+target);
+}
+for(const source of ['dompurify/dist/purify.min.js','marked/lib/marked.umd.js',
+ 'katex/dist/katex.min.js','katex/dist/katex.min.css','katex/dist/contrib/auto-render.min.js']){
+ checkAsset(source);
+}
+for(const font of fs.readdirSync(path.join(modules,'katex/dist/fonts'))){
+ checkAsset('katex/dist/fonts/'+font,'fonts/'+font);
+}
+for(const name of ['DOMPurify','Marked','KaTeX']){
+ checkAsset(name.toLowerCase()+'/LICENSE','../Licenses/'+name+'.txt');
+}
 const dom=new JSDOM('<!doctype html><main id="content"></main>',{runScripts:'outside-only',url:'file://'+dir+'/index.html'});
 dom.window.scrollTo=()=>{};
 for(const f of ['purify.min.js','marked.umd.js','katex.min.js','auto-render.min.js','preview.js'])dom.window.eval(fs.readFileSync(path.join(dir,f),'utf8'));

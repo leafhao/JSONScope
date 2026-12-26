@@ -2,6 +2,23 @@
 
 本地 Mac JSON 阅读与编辑工具。支持在原树展开多层 JSON 字符串，按字段预览图片、HTML、Markdown 和数学公式。
 
+## 在这台 Mac 上安装
+
+适用于 **Apple Silicon（M 系列）、macOS 13 及以上**。从源码构建只需要 Apple 命令行工具。无需安装 Node.js、npm、完整 Xcode 或开发者证书。
+
+首次使用 Git 或 Swift 的 Mac，请先在终端运行 `xcode-select --install` 并等待安装完成。已安装命令行工具可跳过。
+
+```sh
+git clone https://github.com/leafhao/JSONScope.git
+cd JSONScope
+./build.sh && open -R build/JSONScope.app
+```
+
+在 Finder 中把选中的 JSONScope 拖到「应用程序」，然后从那里打开。更新已有安装时，先保存文档并退出旧版，在原仓库目录运行 `git pull --ff-only`，再运行上面最后一行并替换旧版。
+
+- 构建直接使用仓库内的预览脚本、字体和许可证，无需下载 npm 包。脚本使用 macOS 自带的 `codesign` 完成本机临时签名并校验。
+- 当前未提供经 Developer ID 签名和 Apple 公证的发行包。请在要使用的 Mac 上编译。直接从另一台电脑复制 App 可能触发[系统安全提示](https://support.apple.com/zh-cn/102445)。请勿为安装而关闭系统安全检查或信任未知证书。
+
 ## 使用
 
 - 拖入 JSON 文件，或按 `⌘O` 打开。多个文档使用原生标签页。
@@ -61,38 +78,26 @@
 
 标题栏、标签页、弹出菜单和文件对话框使用 AppKit 原生控件，因此其形状、材质和系统强调色会随 macOS 设置变化；交互原型的网页控件只表达布局与行为。设计资料见 [Design/README.md](Design/README.md)。
 
-## 构建和验证
+## 开发与验证（安装时可跳过）
 
-需要 Apple Silicon Mac、macOS 13+、Xcode Command Line Tools（Swift / Clang），以及 Node.js 22.12+ / npm。预览组件及字体已随源码提供；npm 用于构建时的许可证文件和开发测试。
-
-首次克隆后：
+构建后可直接运行原生自测。默认使用合成数据，追加 `--benchmark` 可运行约 100 MB 的基准测试，也可传入本地样例。
 
 ```sh
-git clone https://github.com/leafhao/JSONScope.git
-cd JSONScope
-npm ci --ignore-scripts --registry=https://registry.npmjs.org
-./build.sh
-open build/JSONScope.app
-```
-
-验证无需真实业务数据，内置测试使用合成内容：
-
-```sh
-npm run test:core
-npm test
-npm run test:design
-```
-
-可选：运行约 100 MB 合成数据基准，或额外传入本地样例（样例不纳入仓库）：
-
-```sh
+build/JSONScope.app/Contents/MacOS/JSONScope --self-test
 build/JSONScope.app/Contents/MacOS/JSONScope --self-test --benchmark
 build/JSONScope.app/Contents/MacOS/JSONScope --self-test /path/to/request.json /path/to/response.json
 ```
 
-App 运行不依赖 Node.js。npm 依赖版本由 package-lock.json 固定，jsdom 仅用于测试。
+仅维护预览组件或运行 JavaScript 测试时才需要 Node.js 22.12+ 和 npm。在仓库根目录运行以下命令。
 
-构建输出位于 `build/JSONScope.app`，可拖入「应用程序」目录。`./build.sh` 会进行本地 ad-hoc 签名；这不是 Apple 公证发行包。
+```sh
+npm ci --ignore-scripts --registry=https://registry.npmjs.org
+npm test
+npm run test:design
+npm audit --registry=https://registry.npmjs.org
+```
+
+更新依赖时同步更新 `package-lock.json`、`Resources/Preview/` 中随 App 分发的文件及 `Resources/Licenses/` 中对应的许可证。`npm test` 会对照已安装的依赖检查预览组件。只更新 npm 版本不会改变 App 中的脚本。
 
 ## 仓库内容
 

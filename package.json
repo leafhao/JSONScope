@@ -1,6 +1,6 @@
 {
   "name": "jsonscope",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "description": "Local native macOS JSON reader with nested JSON string and rich content previews",
   "scripts": {
     "build": "bash build.sh",
@@ -13,7 +13,7 @@
   "license": "MIT",
   "type": "commonjs",
   "dependencies": {
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.2",
     "katex": "0.19.1",
     "marked": "18.2.0"
   },
