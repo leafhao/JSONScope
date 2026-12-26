@@ -2,9 +2,19 @@
 
 本地 Mac JSON 阅读与编辑工具。支持在原树展开多层 JSON 字符串，按字段预览图片、HTML、Markdown 和数学公式。
 
-## 在这台 Mac 上安装
+## 下载安装
 
-适用于 **Apple Silicon（M 系列）、macOS 13 及以上**。从源码构建只需要 Apple 命令行工具。无需安装 Node.js、npm、完整 Xcode 或开发者证书。
+[下载最新版 JSONScope 通用 DMG](https://github.com/leafhao/JSONScope/releases/latest) · macOS 13 及以上 · Apple Silicon 和 Intel Mac 共用一个安装包。
+
+1. 在发布页的 Assets 中下载文件名以 `-universal.dmg` 结尾的文件。
+2. 打开 DMG，将 **JSONScope** 拖入 **Applications（应用程序）**。更新前先保存文档并退出旧版。
+3. 推出磁盘映像，从「应用程序」启动。无需安装 Node.js、Xcode、命令行工具或证书。
+
+当前 DMG 内的 App 使用 ad-hoc 签名，未经 Apple 公证。首次打开若提示无法验证开发者，请先核对下载来源和发布页提供的 SHA-256。确认可信后，可按 [Apple 官方说明](https://support.apple.com/zh-cn/102445) 在「系统设置 → 隐私与安全性」中仅允许打开此 App。若系统明确提示有恶意软件或文件损坏，请停止安装。
+
+## 从源码构建（可选）
+
+如需自行编译，只需 Apple 命令行工具。默认构建当前命令行环境对应的架构。
 
 首次使用 Git 或 Swift 的 Mac，请先在终端运行 `xcode-select --install` 并等待安装完成。已安装命令行工具可跳过。
 
@@ -17,7 +27,7 @@ cd JSONScope
 在 Finder 中把选中的 JSONScope 拖到「应用程序」，然后从那里打开。更新已有安装时，先保存文档并退出旧版，在原仓库目录运行 `git pull --ff-only`，再运行上面最后一行并替换旧版。
 
 - 构建直接使用仓库内的预览脚本、字体和许可证，无需下载 npm 包。脚本使用 macOS 自带的 `codesign` 完成本机临时签名并校验。
-- 当前未提供经 Developer ID 签名和 Apple 公证的发行包。请在要使用的 Mac 上编译。直接从另一台电脑复制 App 可能触发[系统安全提示](https://support.apple.com/zh-cn/102445)。请勿为安装而关闭系统安全检查或信任未知证书。
+- `./build.sh --universal` 同时编译 arm64 和 x86_64。运行 `./package-dmg.sh` 会重新构建通用版、运行本机自测并在 `build/` 下生成 DMG 和对应的 `.sha256` 文件。若命令行工具缺少 Intel 兼容库，打包时可使用完整 Xcode，运行 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./package-dmg.sh`。
 
 ## 使用
 
@@ -68,8 +78,6 @@ cd JSONScope
 - 链接内容加载上限为 100 MB；文本预览保留 1.5 MB 上限，JSON 可单独打开后查看完整结构。普通网页、TXT 和接口 URL 不再自动当作图片；对没有图片后缀的链接，点击「加载内容」后按响应类型或图片签名识别。
 - 链接的 403、404、过期签名、认证与网络限制不会被绕过。验证样本中的裁图返回 403，原图可访问。
 - 裸 TeX 按教育数据常见写法进行尽力渲染；含歧义或非法公式时保留原文。支持 `$…$`、`$$…$$`、`\(…\)`、`\[…\]`。
-- 当前构建为 Apple Silicon，声明 macOS 13+；实际界面验证在当前 Mac 上完成。
-- 本地 ad-hoc 签名，未进行 Apple 公证。
 - 图片上限 100 MB；Base64 文本在解码前限制为 140 MB。
 
 ## 外观与原型
